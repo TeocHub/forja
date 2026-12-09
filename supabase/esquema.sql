@@ -4702,3 +4702,271 @@ begin
   end if;
   return jsonb_build_object('estado', 'nada');
 end $$;
+
+-- ===================================================================
+-- «En lo que he colaborado» (versión 2026-12-09-2 de los documentos: Términos §10, Privacidad §2, §3 y §6, Normas §3).
+-- En el perfil de una persona, las vitrinas publicadas de proyectos de otras personas o de un equipo en que participa,
+-- con una línea sobre su aporte. Doble llave: la persona lo pide y quien administra el proyecto lo acepta; cualquiera de los dos lo quita.
+-- Desaparece sola si la vitrina deja de estar publicada (se calcula al mostrar) o si la persona deja el proyecto (se borra la fila).
+-- Apagado hasta que rija 2026-12-09-2 (o para las cuentas probadoras). El perfil del equipo nunca lista personas.
+
+create table public.colaboraciones(
+  proyecto_id uuid not null references public.proyectos(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  aporte text not null check (char_length(aporte) between 1 and 60),
+  estado text not null default 'pedida' check (estado in ('pedida', 'aceptada', 'quitada')),
+  quitada_por text check (quitada_por in ('proyecto', 'moderacion')),
+  motivo text check (char_length(motivo) <= 300),
+  pedida_en timestamptz not null default now(),
+  aceptada_en timestamptz,
+  quitada_en timestamptz,
+  decidido_por uuid references auth.users(id) on delete set null,
+  primary key (proyecto_id, user_id)
+);
+create index colaboraciones_user_idx on public.colaboraciones(user_id);
+alter table public.colaboraciones enable row level security;
+revoke all on public.colaboraciones from anon, authenticated;
+
+-- Lo público: desde que rige 2026-12-09-2 (las versiones se comparan como texto: '2026-12-09' < '2026-12-09-2' < '2026-12-10').
+create or replace function privado.colaboraciones_publicas() returns boolean language sql stable security definer set search_path = '' as $$
+  select coalesce(privado.legal_vigente() >= '2026-12-09-2', false) $$;
+create or replace function privado.colaboraciones_activas() returns boolean language sql stable security definer set search_path = '' as $$
+  select privado.colaboraciones_publicas() or exists(select 1 from privado.probadores p where p.user_id = auth.uid()) $$;
+
+-- El espacio personal de una cuenta.
+create or replace function privado.espacio_personal(u uuid) returns uuid language sql stable security definer set search_path = '' as $$
+  select x.id from public.espacios x join public.miembros m on m.espacio_id = x.id and m.user_id = u where x.tipo = 'personal' limit 1 $$;
+
+-- Colabora: está en el proyecto (miembro del equipo que lo ve, o persona invitada) y el proyecto no es de su espacio personal.
+create or replace function privado.colabora(p uuid, u uuid) returns boolean language sql stable security definer set search_path = '' as $$
+  select privado.persona_proyecto(p, u) and not exists(select 1 from public.proyectos pr join public.espacios x on x.id = pr.espacio_id and x.tipo = 'personal'
+    join public.miembros m on m.espacio_id = x.id and m.user_id = u where pr.id = p) $$;
+
+-- La vitrina publicada del proyecto, si se puede ver (no suspendida, cuenta del dueño no suspendida).
+create or replace function privado.vitrina_a_la_vista(p uuid) returns boolean language sql stable security definer set search_path = '' as $$
+  select exists(select 1 from public.vitrinas v join public.vitrinas_publicadas vp on vp.vitrina_id = v.id
+    where v.proyecto_id = p and vp.visible and not v.suspendida and not privado.cuenta_suspendida(v.espacio_id)) $$;
+
+-- Cómo se nombra a la persona en los avisos al proyecto: su @usuario o la parte antes de la @ de su correo (las personas del proyecto ya lo ven).
+create or replace function privado.quien(u uuid) returns text language sql stable security definer set search_path = '' as $$
+  select coalesce('@' || (select x.usuario from public.espacios x where x.id = privado.espacio_personal(u)), split_part((select au.email from auth.users au where au.id = u), '@', 1), 'Alguien') $$;
+
+-- Quien deja el proyecto (o lo pierde al moverlo o al cambiar de rol) pierde su colaboración.
+create or replace function privado.t_limpiar_colaboraciones() returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  delete from public.colaboraciones c where not privado.colabora(c.proyecto_id, c.user_id);
+  return null;
+end $$;
+create trigger colaboraciones_accesos after delete or update on public.proyecto_accesos for each statement execute function privado.t_limpiar_colaboraciones();
+create trigger colaboraciones_miembros after delete or update on public.miembros for each statement execute function privado.t_limpiar_colaboraciones();
+create trigger colaboraciones_proyectos after update of espacio_id, acceso on public.proyectos for each statement execute function privado.t_limpiar_colaboraciones();
+
+-- Mi cuenta → Perfil: los proyectos en que colaboras, con su estado.
+create or replace function public.mis_colaboraciones() returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare uid uuid := auth.uid();
+begin
+  if uid is null then raise exception 'FORJA_NO_PERMITIDO'; end if;
+  if not privado.colaboraciones_activas() then return jsonb_build_object('estado', 'apagado'); end if;
+  return jsonb_build_object('estado', 'activo', 'perfil', coalesce(privado.perfil_visible(privado.espacio_personal(uid)), false),
+    'proyectos', coalesce((select jsonb_agg(jsonb_build_object('id', pr.id, 'nombre', pr.nombre, 'tipo', pr.tipo, 'equipo', x.tipo = 'equipo',
+        'de', coalesce(case when x.tipo = 'equipo' then x.nombre end, x.usuario, (select split_part(au.email, '@', 1) from auth.users au where au.id = x.creado_por), 'otra persona'),
+        'de_usuario', x.usuario, 'administras', privado.es_dueno(x.id),
+        'vitrina', (select jsonb_build_object('titulo', vp.titulo, 'slug', vp.slug, 'usuario', vp.usuario, 'nombre', vp.nombre) from public.vitrinas v join public.vitrinas_publicadas vp on vp.vitrina_id = v.id
+                    where v.proyecto_id = pr.id and privado.vitrina_a_la_vista(pr.id)),
+        'colaboracion', (select jsonb_build_object('aporte', c.aporte, 'estado', c.estado, 'quitada_por', c.quitada_por, 'motivo', c.motivo, 'pedida_en', c.pedida_en, 'aceptada_en', c.aceptada_en, 'quitada_en', c.quitada_en)
+                         from public.colaboraciones c where c.proyecto_id = pr.id and c.user_id = uid))
+        order by (select c.pedida_en from public.colaboraciones c where c.proyecto_id = pr.id and c.user_id = uid) desc nulls last, pr.actualizado_en desc)
+      from public.proyectos pr join public.espacios x on x.id = pr.espacio_id
+      where privado.colabora(pr.id, uid)), '[]'::jsonb));
+end $$;
+
+-- La persona pide mostrarla (o cambia su aporte: vuelve a pedirse, porque quien administra aceptó lo que decía).
+create or replace function public.pedir_colaboracion(p uuid, aporte text) returns text language plpgsql security definer set search_path = '' as $$
+declare uid uuid := auth.uid(); a text := btrim(regexp_replace(coalesce(aporte, ''), '\s+', ' ', 'g')); c public.colaboraciones; pr public.proyectos; k text; nuevo text;
+begin
+  if uid is null then raise exception 'FORJA_NO_PERMITIDO'; end if;
+  if not privado.colaboraciones_activas() then raise exception 'FORJA_PERFIL_APAGADO'; end if;
+  if not privado.colabora(p, uid) then raise exception 'FORJA_NO_PERMITIDO'; end if;
+  if a = '' then raise exception 'FORJA_COLABORA_VACIO'; end if;
+  if char_length(a) > 60 then raise exception 'FORJA_COLABORA_LARGO'; end if;
+  k := privado.perfil_problema(a, privado.espacio_personal(uid), 'texto');
+  if k is not null then raise exception 'FORJA_PERFIL_%', upper(k); end if;
+  select * into pr from public.proyectos x where x.id = p;
+  select * into c from public.colaboraciones x where x.proyecto_id = p and x.user_id = uid;
+  if found and c.estado = 'aceptada' and c.aporte = a then return 'aceptada'; end if;
+  if found and c.estado = 'pedida' then
+    update public.colaboraciones set aporte = a where proyecto_id = p and user_id = uid; return 'pedida';
+  end if;
+  if (select count(*) from public.colaboraciones x where x.user_id = uid and x.pedida_en > now() - interval '1 day') >= 20 then raise exception 'FORJA_COLABORA_MUCHAS'; end if;
+  -- Quien administra el proyecto y colabora en él tiene las dos llaves.
+  nuevo := case when privado.publica(p) then 'aceptada' else 'pedida' end;
+  insert into public.colaboraciones(proyecto_id, user_id, aporte, estado, aceptada_en, decidido_por) values (p, uid, a, nuevo, case when nuevo = 'aceptada' then now() end, case when nuevo = 'aceptada' then uid end)
+  on conflict (proyecto_id, user_id) do update set aporte = excluded.aporte, estado = excluded.estado, pedida_en = now(), aceptada_en = excluded.aceptada_en,
+    decidido_por = excluded.decidido_por, quitada_por = null, quitada_en = null, motivo = null;
+  if nuevo = 'pedida' then
+    insert into public.avisos(user_id, tipo, titulo, texto, enlace)
+      select m.user_id, 'colabora', privado.quien(uid) || ' quiere mostrar «' || pr.nombre || '» en su perfil',
+        case when c.estado = 'aceptada' then 'Cambió la línea sobre su aporte' else 'Pide mostrarlo en «En lo que he colaborado», con esta línea sobre su aporte' end || ': «' || a || '». ' ||
+        'Se verá solo si lo aceptas y la vitrina está publicada. Acéptalo o no desde el proyecto → Personas.', 'proyecto/?p=' || p || '&colaboran=1'
+      from public.miembros m where m.espacio_id = pr.espacio_id and m.rol = 'dueno' and m.user_id <> uid;
+  end if;
+  return nuevo;
+end $$;
+
+-- La persona la quita de su perfil (se borra: el consentimiento se retira en cualquier momento, aunque esté apagado).
+create or replace function public.quitar_mi_colaboracion(p uuid) returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then raise exception 'FORJA_NO_PERMITIDO'; end if;
+  delete from public.colaboraciones c where c.proyecto_id = p and c.user_id = auth.uid();
+end $$;
+
+-- Quien administra el proyecto: quiénes lo piden o lo muestran.
+create or replace function public.colaboraciones_proyecto(p uuid) returns jsonb language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not privado.publica(p) then raise exception 'FORJA_NO_PERMITIDO'; end if;
+  if not privado.colaboraciones_activas() then return '[]'::jsonb; end if;
+  return coalesce((select jsonb_agg(jsonb_build_object('user_id', c.user_id, 'quien', privado.quien(c.user_id), 'correo', au.email, 'yo', c.user_id = auth.uid(),
+      'aporte', c.aporte, 'estado', c.estado, 'quitada_por', c.quitada_por, 'pedida_en', c.pedida_en, 'aceptada_en', c.aceptada_en,
+      'perfil', coalesce(privado.perfil_visible(privado.espacio_personal(c.user_id)), false), 'vitrina', privado.vitrina_a_la_vista(p))
+      order by c.estado = 'pedida' desc, c.pedida_en desc)
+    from public.colaboraciones c join auth.users au on au.id = c.user_id where c.proyecto_id = p), '[]'::jsonb);
+end $$;
+
+-- Quien administra la acepta o la quita. Una quitada por moderación no se vuelve a aceptar desde el proyecto.
+create or replace function public.responder_colaboracion(p uuid, u uuid, acepta boolean, mensaje text default null) returns void language plpgsql security definer set search_path = '' as $$
+declare c public.colaboraciones; pr public.proyectos; msg text := nullif(left(btrim(coalesce(mensaje, '')), 300), '');
+begin
+  if not privado.publica(p) then raise exception 'FORJA_NO_PERMITIDO'; end if;
+  if not privado.colaboraciones_activas() then raise exception 'FORJA_PERFIL_APAGADO'; end if;
+  select * into c from public.colaboraciones x where x.proyecto_id = p and x.user_id = u;
+  if not found then raise exception 'FORJA_NO_ENCONTRADA'; end if;
+  select * into pr from public.proyectos x where x.id = p;
+  if acepta then
+    if c.estado = 'aceptada' then return; end if;
+    if c.quitada_por = 'moderacion' then raise exception 'FORJA_COLABORA_MODERACION'; end if;
+    update public.colaboraciones set estado = 'aceptada', aceptada_en = now(), decidido_por = auth.uid(), quitada_por = null, quitada_en = null, motivo = null where proyecto_id = p and user_id = u;
+    if u <> auth.uid() then
+      insert into public.avisos(user_id, tipo, titulo, texto, enlace) values (u, 'colabora', 'Aceptaron tu colaboración en «' || pr.nombre || '»',
+        'Ya puede verse en tu perfil, en «En lo que he colaborado», mientras su vitrina esté publicada y tu perfil encendido.', 'cuenta/#perfil');
+    end if;
+  else
+    if c.estado = 'quitada' then return; end if;
+    update public.colaboraciones set estado = 'quitada', quitada_por = 'proyecto', quitada_en = now(), aceptada_en = null, decidido_por = auth.uid(), motivo = msg where proyecto_id = p and user_id = u;
+    if u <> auth.uid() then
+      insert into public.avisos(user_id, tipo, titulo, texto, enlace) values (u, 'colabora',
+        case when c.estado = 'aceptada' then 'Quitaron «' || pr.nombre || '» de tu perfil' else 'No aceptaron mostrar «' || pr.nombre || '» en tu perfil' end,
+        coalesce(msg || E'\n\n', '') || 'Quien administra el proyecto decidió no mostrarlo en tu perfil. Sigues en el proyecto igual que antes. Si cambias la línea de tu aporte, puedes pedirlo de nuevo.', 'cuenta/#perfil');
+    end if;
+  end if;
+end $$;
+
+-- Moderación la quita (Normas §3: atribuirse un trabajo ajeno es un engaño). Avisa a la persona y a quien administra el proyecto.
+create or replace function public.mod_colaboracion(p uuid, u uuid, mensaje text) returns void language plpgsql security definer set search_path = '' as $$
+declare c public.colaboraciones; pr public.proyectos; msg text := nullif(left(btrim(coalesce(mensaje, '')), 300), '');
+begin
+  if not privado.es_admin() then raise exception 'FORJA_NO_PERMITIDO'; end if;
+  if msg is null then raise exception 'FORJA_FALTA_MENSAJE'; end if;
+  select * into c from public.colaboraciones x where x.proyecto_id = p and x.user_id = u;
+  if not found then raise exception 'FORJA_NO_ENCONTRADA'; end if;
+  select * into pr from public.proyectos x where x.id = p;
+  update public.colaboraciones set estado = 'quitada', quitada_por = 'moderacion', quitada_en = now(), aceptada_en = null, decidido_por = null, motivo = msg where proyecto_id = p and user_id = u;
+  insert into public.avisos(user_id, tipo, titulo, texto, enlace) values (u, 'colabora', 'Quitamos «' || pr.nombre || '» de tu perfil',
+    msg || E'\n\nSigues en el proyecto igual que antes; solo dejó de verse en tu perfil. Si crees que es un error, escríbenos desde Mi cuenta.', 'cuenta/#perfil');
+  perform privado.avisar_espacio(pr.espacio_id, 'colabora', 'Moderación quitó una colaboración de «' || pr.nombre || '»',
+    privado.quien(u) || ' ya no muestra este proyecto en su perfil. Motivo: ' || msg, 'proyecto/?p=' || p || '&colaboran=1');
+  insert into privado.registro(admin, accion, detalle) values (auth.uid(), 'colabora_quitada',
+    jsonb_build_object('usuario', (select x.usuario from public.espacios x where x.id = privado.espacio_personal(u)), 'proyecto', pr.nombre, 'aporte', c.aporte, 'mensaje', msg));
+end $$;
+
+-- Lo que se ve en el perfil de una persona (también la copia de un reporte y la mirada de Moderación).
+create or replace function privado.colaboraciones_de(e uuid) returns jsonb language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_agg(t.j order by t.en desc), '[]'::jsonb) from (
+    select jsonb_build_object('slug', vp.slug, 'usuario', vp.usuario, 'nombre', vp.nombre, 'titulo', vp.titulo, 'lema', vp.lema, 'tipo', vp.tipo, 'estado', vp.estado,
+        'portada', vp.portada, 'acento', vp.acento, 'aporte', c.aporte, 'de', ox.usuario, 'de_equipo', ox.tipo = 'equipo') j, c.aceptada_en en
+    from public.espacios x join public.miembros m on m.espacio_id = x.id
+      join public.colaboraciones c on c.user_id = m.user_id and c.estado = 'aceptada'
+      join public.vitrinas v on v.proyecto_id = c.proyecto_id join public.vitrinas_publicadas vp on vp.vitrina_id = v.id
+      join public.espacios ox on ox.id = v.espacio_id
+    where x.id = e and x.tipo = 'personal' and privado.colaboraciones_activas() and privado.colabora(c.proyecto_id, c.user_id) and privado.vitrina_a_la_vista(c.proyecto_id)
+    order by c.aceptada_en desc limit 60) t $$;
+
+-- El perfil público, ahora con «En lo que he colaborado» (solo en perfiles personales: el del equipo nunca lista personas).
+create or replace function public.ver_perfil(usuario text) returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare esp public.espacios; b privado.usuarios_bloqueados; p public.perfiles; k text := replace(lower(btrim(coalesce(usuario, ''))), '-', '');
+begin
+  if not privado.usuarios_activos() or k = '' then return jsonb_build_object('estado', 'nada'); end if;
+  select * into esp from public.espacios x where x.usuario_clave = k;
+  if not found then
+    select * into b from privado.usuarios_bloqueados x where x.clave = k and x.redirige and x.hasta > now() and x.espacio_id is not null;
+    if found then select * into esp from public.espacios x where x.id = b.espacio_id; end if;
+    if esp.usuario is not null and privado.perfil_visible(esp.id) then return jsonb_build_object('estado', 'mueve', 'usuario', esp.usuario); end if;
+    return jsonb_build_object('estado', 'nada');
+  end if;
+  if not privado.perfil_visible(esp.id) then return jsonb_build_object('estado', 'nada'); end if;
+  select * into p from public.perfiles x where x.espacio_id = esp.id;
+  return jsonb_build_object('estado', 'perfil', 'usuario', esp.usuario, 'equipo', esp.tipo = 'equipo', 'nombre', p.nombre, 'bio', p.bio, 'imagen', p.imagen, 'enlaces', p.enlaces,
+    'vitrinas', coalesce((select jsonb_agg(jsonb_build_object('slug', vp.slug, 'usuario', vp.usuario, 'nombre', vp.nombre, 'titulo', vp.titulo, 'lema', vp.lema, 'tipo', vp.tipo,
+        'estado', vp.estado, 'portada', vp.portada, 'acento', vp.acento, 'publicado_en', vp.publicado_en) order by vp.publicado_en desc)
+      from (select vp.* from public.vitrinas_publicadas vp join public.vitrinas v on v.id = vp.vitrina_id
+            where v.espacio_id = esp.id and vp.visible and not v.suspendida order by vp.publicado_en desc limit 60) vp), '[]'::jsonb),
+    'colaboraciones', case when esp.tipo = 'personal' then privado.colaboraciones_de(esp.id) else '[]'::jsonb end);
+end $$;
+
+-- La copia de un reporte de perfil incluye sus colaboraciones tal como se veían.
+create or replace function public.reportar_perfil(usuario text, motivo text, detalle text default null) returns void language plpgsql security definer set search_path = '' as $$
+declare uid uuid := auth.uid(); esp public.espacios; p public.perfiles;
+begin
+  if uid is null then raise exception 'FORJA_REPORTE_SIN_CUENTA'; end if;
+  if not privado.usuarios_activos() then raise exception 'FORJA_PERFIL_APAGADO'; end if;
+  select * into esp from public.espacios x where x.usuario_clave = replace(lower(btrim(coalesce(reportar_perfil.usuario, ''))), '-', '');
+  if not found or not privado.perfil_visible(esp.id) then raise exception 'FORJA_NO_ENCONTRADA'; end if;
+  if privado.es_miembro(esp.id) then raise exception 'FORJA_REPORTE_PROPIO'; end if;
+  perform privado.puede_reportar(uid);
+  if exists(select 1 from public.reportes_perfiles r where r.autor = uid and r.espacio_id = esp.id) then raise exception 'FORJA_REPORTE_REPETIDO'; end if;
+  select * into p from public.perfiles x where x.espacio_id = esp.id;
+  insert into public.reportes_perfiles(espacio_id, usuario, copia, autor, motivo, detalle)
+  values (esp.id, esp.usuario, jsonb_build_object('usuario', esp.usuario, 'equipo', esp.tipo = 'equipo', 'nombre', p.nombre, 'bio', p.bio, 'imagen', p.imagen, 'enlaces', p.enlaces,
+      'vitrinas', coalesce((select jsonb_agg(jsonb_build_object('titulo', vp.titulo, 'direccion', vp.usuario || '/' || vp.nombre) order by vp.publicado_en desc)
+        from public.vitrinas_publicadas vp join public.vitrinas v on v.id = vp.vitrina_id where v.espacio_id = esp.id and vp.visible), '[]'::jsonb),
+      'colaboraciones', coalesce((select jsonb_agg(jsonb_build_object('titulo', c->>'titulo', 'de', c->>'de', 'aporte', c->>'aporte'))
+        from jsonb_array_elements(case when esp.tipo = 'personal' then privado.colaboraciones_de(esp.id) else '[]'::jsonb end) c), '[]'::jsonb)),
+    uid, reportar_perfil.motivo, nullif(btrim(coalesce(reportar_perfil.detalle, '')), ''));
+end $$;
+
+-- Moderación: cómo está ahora, con las colaboraciones que muestra (para quitarlas una por una).
+create or replace function privado.mod_colaboraciones(e uuid) returns jsonb language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_agg(jsonb_build_object('proyecto', c.proyecto_id, 'user_id', c.user_id, 'titulo', coalesce(vp.titulo, pr.nombre), 'de', ox.usuario, 'aporte', c.aporte,
+      'visible', privado.vitrina_a_la_vista(c.proyecto_id)) order by c.aceptada_en desc), '[]'::jsonb)
+  from public.espacios x join public.miembros m on m.espacio_id = x.id join public.colaboraciones c on c.user_id = m.user_id and c.estado = 'aceptada'
+    join public.proyectos pr on pr.id = c.proyecto_id join public.espacios ox on ox.id = pr.espacio_id
+    left join public.vitrinas v on v.proyecto_id = c.proyecto_id left join public.vitrinas_publicadas vp on vp.vitrina_id = v.id
+  where x.id = e and x.tipo = 'personal' $$;
+
+create or replace function privado.mod_perfiles() returns jsonb language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_agg(g order by g->>'ultimo' desc), '[]'::jsonb) from (
+    select jsonb_build_object('clave', coalesce(r0.espacio_id::text, min(r0.usuario)), 'espacio', r0.espacio_id,
+      'usuario', coalesce((select x.usuario from public.espacios x where x.id = r0.espacio_id), (array_agg(r0.usuario order by r0.creado_en desc))[1]),
+      'tipo', (select x.tipo from public.espacios x where x.id = r0.espacio_id),
+      'fijo', case when r0.espacio_id is not null then privado.usuario_fijo(r0.espacio_id) end,
+      'copia', (array_agg(r0.copia order by r0.creado_en desc))[1],
+      'actual', (select jsonb_build_object('encendido', p.encendido, 'oculto', p.oculto, 'pedido', p.pedido, 'nombre', p.nombre, 'bio', p.bio, 'imagen', p.imagen, 'enlaces', p.enlaces,
+                   'colaboraciones', privado.mod_colaboraciones(r0.espacio_id))
+                 from public.perfiles p where p.espacio_id = r0.espacio_id),
+      'visible', case when r0.espacio_id is not null then privado.perfil_visible(r0.espacio_id) else false end,
+      'autor_dias', (select extract(day from now() - u.created_at)::int from public.espacios x join auth.users u on u.id = x.creado_por where x.id = r0.espacio_id and x.tipo = 'personal'),
+      'ultimo', max(r0.creado_en),
+      'reportes', jsonb_agg(jsonb_build_object('id', r0.id, 'motivo', r0.motivo, 'detalle', r0.detalle, 'creado_en', r0.creado_en, 'autor', left(r0.autor::text, 8),
+        'historial', (select jsonb_build_object('aceptados', count(*) filter (where q.estado = 'aceptado'), 'desestimados', count(*) filter (where q.estado = 'desestimado'), 'mala_fe', count(*) filter (where q.estado = 'mala_fe'))
+          from (select estado, autor, id from public.reportes union all select estado, autor, id from public.reportes_precios union all select estado, autor, id from public.reportes_perfiles) q where q.autor = r0.autor and q.id <> r0.id),
+        'cuenta_dias', (select extract(day from now() - u.created_at)::int from auth.users u where u.id = r0.autor)) order by r0.creado_en)) g
+    from public.reportes_perfiles r0 where r0.estado = 'pendiente' group by r0.espacio_id, case when r0.espacio_id is null then r0.usuario end) t $$;
+
+-- Permisos
+revoke all on function privado.colaboraciones_publicas(), privado.colaboraciones_activas(), privado.espacio_personal(uuid), privado.colabora(uuid, uuid),
+  privado.vitrina_a_la_vista(uuid), privado.quien(uuid), privado.t_limpiar_colaboraciones(), privado.colaboraciones_de(uuid), privado.mod_colaboraciones(uuid),
+  privado.mod_perfiles() from public, anon, authenticated;
+revoke all on function public.mis_colaboraciones(), public.pedir_colaboracion(uuid, text), public.quitar_mi_colaboracion(uuid), public.colaboraciones_proyecto(uuid),
+  public.responder_colaboracion(uuid, uuid, boolean, text), public.mod_colaboracion(uuid, uuid, text), public.ver_perfil(text), public.reportar_perfil(text, text, text) from public, anon, authenticated;
+grant execute on function public.ver_perfil(text) to anon, authenticated;
+grant execute on function public.mis_colaboraciones(), public.pedir_colaboracion(uuid, text), public.quitar_mi_colaboracion(uuid), public.colaboraciones_proyecto(uuid),
+  public.responder_colaboracion(uuid, uuid, boolean, text), public.mod_colaboracion(uuid, uuid, text), public.reportar_perfil(text, text, text) to authenticated;

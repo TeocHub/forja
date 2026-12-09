@@ -33,7 +33,7 @@ const ICO = {
 };
 // Con la identidad nueva, las herramientas usan los íconos de taller de forja.js (ICONOS); los demás temas siguen con su dibujo propio.
 const NUEVO = { plantar: "chispa", semillero: "semilla", obras: "lupa", ruta: "regla", mapa: "mapa", estructura: "curva", taller: "pluma", referentes: "chinche", brujula: "brujula", pizarra: "pizarra", tablero: "tablero",
-  costos: "moneda", oportunidades: "calendario", eventos: "calendario", vitrina: "vitrina", bitacora: "cuaderno", lectores: "ojo", fichas: "fichas", equipo: "persona", invitar: "persona", perfil: "persona", proyecto: "martillo", idea: "chispa", crear: "martillo", probar: "lupa", mostrar: "vitrina" };
+  costos: "moneda", oportunidades: "calendario", eventos: "calendario", vitrina: "vitrina", bitacora: "cuaderno", lectores: "ojo", fichas: "fichas", equipo: "persona", invitar: "persona", perfil: "persona", colabora: "grupo", proyecto: "martillo", idea: "chispa", crear: "martillo", probar: "lupa", mostrar: "vitrina" };
 export const icono = (k, tam = 22) => '<svg class="fx-ico" viewBox="0 0 24 24" width="' + tam + '" height="' + tam + '" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (NUEVO[k] ? '<path d="' + ICONOS[NUEVO[k]] + '"/>' : ICO[k] || ICO.plantar) + "</svg>";
 
 // ctx = { p: id del último proyecto abierto (o null) }
@@ -224,6 +224,7 @@ const TEMAS_EQUIPO = [
     claves: "fichas ficha cartas carta mazo mecánicas personajes personaje hoja componentes producto variantes pilares series colección tabla tarjetas enlaces abre necesita exit acertijos pistas taller hoja escribir conectar pasar a fichas repartir pizarra relaciones lazos mapa lugares rutas bucle" },
 ];
 // @usuario y perfil público (Términos §6 y §10): entran a TEMAS solo cuando rige la versión 2026-12-09 (abrirTemasUsuario()).
+// «En lo que he colaborado» (2026-12-09-2) entra con ellos: la 2026-12-09 nunca rigió sola (la reemplazó la 2026-12-09-2, que rige el mismo día).
 const TEMAS_USUARIO = [
   { id: "perfil", tras: "privacidad", n: "Tu @usuario y tu perfil", donde: "Mi cuenta → Perfil",
     corto: "Tu nombre en Forja y, si quieres, una página pública con tus vitrinas, al estilo de un portafolio.",
@@ -231,6 +232,12 @@ const TEMAS_USUARIO = [
     pasos: ["Entra a Mi cuenta → Perfil. Si aún no tienes @usuario, elígelo ahí mismo.", "Escribe tu nombre visible (puede ser uno artístico, o dejarlo vacío) y una bio corta. A la derecha ves cómo queda.", "Pega el enlace directo de una imagen y tus redes, tu sitio o tu tienda (hasta 8).", "Enciende «Mostrar mi perfil» y guarda. Lo puedes apagar o borrar cuando quieras.", "En Explorar y al pie de cada vitrina, tu @usuario lleva a tu perfil mientras esté encendido.", "Si ves un perfil que rompe las Normas, toca «Reportar este perfil» al final de la página."],
     consejo: "Tu @usuario se puede cambiar una vez cada seis meses y el anterior sigue llevando al nuevo por 30 días: actualiza tus QR y enlaces en ese plazo. Si tienes menos de 18 años, mejor no uses tu nombre real.",
     plan: ["Incluido", "Incluido"], ir: () => u("cuenta/#perfil"), claves: "perfil usuario arroba nombre visible bio portafolio portfolio página pública dirección enlaces redes imagen avatar foto cambiar usuario qr reportar perfil itch" },
+  { id: "colabora", tras: "perfil", n: "En lo que he colaborado", donde: "Mi cuenta → Perfil",
+    corto: "Muestra en tu perfil proyectos de otras personas o de un equipo en que participas, con una línea sobre tu aporte.",
+    para: "Es como la parte de proyectos de un currículum. Cada colaboración necesita dos llaves: tú la pides y quien administra el proyecto la acepta. Cualquiera de los dos la puede quitar cuando quiera, y desaparece sola si la vitrina deja de estar publicada o si dejas el proyecto. Mostrarla hace público que participas en ese proyecto y, si es de un equipo, que formas parte de él. El perfil de un equipo nunca muestra quiénes lo forman.",
+    pasos: ["Entra a Mi cuenta → Perfil y baja a «En lo que he colaborado»: ahí están los proyectos de otras personas o de un equipo en que participas.", "Escribe en una línea qué hiciste (hasta 60 letras, como «Ilustré los personajes») y toca «Mostrarlo en mi perfil».", "A quien administra el proyecto le llega un aviso. Lo acepta o no desde el proyecto → Personas, o desde el editor de la vitrina.", "Cuando lo acepta, aparece en tu perfil con la vitrina y tu aporte, mientras la vitrina esté publicada y tu perfil encendido.", "Si administras un proyecto, en Personas ves quién lo pide y lo aceptas o lo quitas."],
+    consejo: "Escribe un aporte cierto y concreto: atribuirse un trabajo ajeno va contra las Normas. Si cambias la línea de una colaboración ya aceptada, se vuelve a pedir.",
+    plan: ["Incluido", "Incluido"], ir: () => u("cuenta/#colaboro"), claves: "colaboracion colaboraciones colabore colaborado aporte creditos curriculum portafolio equipo proyecto ajeno perfil aceptar quitar mostrar" },
 ];
 export function abrirTemasUsuario() {
   TEMAS_USUARIO.forEach((t) => { if (!TEMAS.some((x) => x.id === t.id)) { const i = TEMAS.findIndex((x) => x.id === t.tras); TEMAS.splice(i < 0 ? TEMAS.length : i + 1, 0, t); } });
@@ -244,6 +251,7 @@ export const tema = (id) => TEMAS.find((t) => t.id === id);
 export function temaDe(href = location.href, hash = location.hash) {
   const rel = href.split(/[?#]/)[0].slice(RAIZ.length).replace(/index\.html$/, ""), h = (hash || "").slice(1);
   if (rel === "proyecto/") return tema(h) ? h : "taller"; // #mapa y #estructura tienen su propio tema
+  if (rel === "cuenta/" && h === "colaboro" && tema("colabora")) return "colabora";
   if (rel === "cuenta/" && /^(perfil|usuario)$/.test(h) && tema("perfil")) return "perfil";
   return ({ "proyectos/": "plantar", "cotizador/": "costos", "cotizaciones/": "costos", "eventos/": "eventos", "planes/": "cuenta", "vitrina/editar/": "vitrina", "biblia/": "biblia", "oportunidades/": "oportunidades", "entrar/": "privacidad", "cuenta/": "comunidad", "normas/": "comunidad", "terminos/": "privacidad", "privacidad/": "privacidad", "explorar/": "comunidad", "equipo/": "equipo", "prueba/": "lectores", "boletin/": "comunidad", "invitacion/": "invitar", "semillero/": "semillero" })[rel] || "plantar";
 }

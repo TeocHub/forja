@@ -257,7 +257,9 @@ function reportes() {
 // Lo que mostraba el perfil, en texto: los enlaces e imágenes no se abren desde aquí.
 const fichaPerfil = (x) => (x.nombre ? "Nombre visible: " + esc(x.nombre) : "Sin nombre visible (se muestra el @usuario)") + (x.bio ? "\nBio: " + esc(x.bio) : "") +
   (x.imagen ? "\nImagen (sin abrir): " + esc(x.imagen) : "") + ((x.enlaces || []).length ? "\nEnlaces (sin abrir): " + x.enlaces.map((l) => (l.t ? esc(l.t) + " → " : "") + esc(l.url)).join(" · ") : "") +
-  ((x.vitrinas || []).length ? "\nVitrinas: " + x.vitrinas.map((v) => esc(v.titulo || "Sin título") + " (/" + esc(v.direccion) + ")").join(" · ") : "");
+  ((x.vitrinas || []).length ? "\nVitrinas: " + x.vitrinas.map((v) => esc(v.titulo || "Sin título") + " (/" + esc(v.direccion) + ")").join(" · ") : "") +
+  ((x.colaboraciones || []).length ? "\nEn lo que he colaborado: " + x.colaboraciones.map((c) => esc(c.titulo || "Sin título") + (c.de ? " de @" + esc(c.de) : "") + " — «" + esc(c.aporte) + "»").join(" · ") : "");
+const huellaColab = (l) => JSON.stringify((l || []).map((c) => [c.titulo, c.aporte]));
 const PLANTILLA_PERFIL = {
   estafa: "Tu perfil se hace pasar por otra persona, creador, estudio o marca, o promete algo que no pudimos verificar. Cámbialo para que muestre quién eres tú.",
   ofensivo: "Tu perfil incluye contenido que ataca o acosa a personas o grupos. Quítalo para que se pueda ver.",
@@ -268,7 +270,8 @@ const PLANTILLA_PERFIL = {
   otro: "",
 };
 function casoPerfil(c, i) {
-  const a = c.actual, cambio = a && JSON.stringify([a.nombre, a.bio, a.imagen, a.enlaces]) !== JSON.stringify([c.copia.nombre, c.copia.bio, c.copia.imagen, c.copia.enlaces]);
+  const a = c.actual, cambio = a && (JSON.stringify([a.nombre, a.bio, a.imagen, a.enlaces]) !== JSON.stringify([c.copia.nombre, c.copia.bio, c.copia.imagen, c.copia.enlaces]) || huellaColab(a.colaboraciones) !== huellaColab(c.copia.colaboraciones));
+  const CB = (a && a.colaboraciones) || [];
   const timbre = !c.espacio ? '<span class="timbre">Cuenta borrada</span>' : a && a.oculto ? '<span class="timbre mal">Oculto</span>' : c.visible ? '<span class="timbre tinta">A la vista</span>' : '<span class="timbre">Ya no se ve</span>';
   return '<article class="caso" data-perfil="' + esc(c.clave) + '"><div class="caso-cab"><div><span class="ficha">Perfil N.º ' + num(i + 1) + " · " + (c.tipo === "equipo" ? "equipo · " : "") + c.reportes.length + (c.reportes.length === 1 ? " reporte" : " reportes") + "</span><h2>@" + esc(c.usuario) + (c.copia.nombre ? " · " + esc(c.copia.nombre) : "") + "</h2></div>" + timbre + "</div>" +
     '<p class="carta"><b>Así estaba al reportarlo</b>\n' + fichaPerfil(c.copia) + "</p>" +
@@ -280,8 +283,11 @@ function casoPerfil(c, i) {
         '<button type="button" class="btn" data-pfform="pedir">Pedir un cambio…</button><button type="button" class="btn" data-pfform="nombre">Cambiar el nombre visible…</button>' +
         (c.fijo === false || c.fijo === true ? '<button type="button" class="btn" data-pfform="usuario">Cambiar el @usuario…</button>' : "") + '<button type="button" class="btn peligro" data-pfform="ocultar">Ocultar el perfil…</button>'
       : '<button type="button" class="btn prim" data-pfres="cerrar">Cerrar: ya no se ve</button><button type="button" class="btn" data-pfres="mala_fe">Reportes de mala fe</button>' + (c.espacio && a && !a.oculto ? '<button type="button" class="btn peligro" data-pfform="ocultar">Ocultar igual…</button>' : "")) +
-    '</div><div class="f"></div></article>';
+    "</div>" + (CB.length ? '<div class="acc">' + CB.map((x) => '<button type="button" class="btn" data-cbq="' + esc(x.proyecto) + "|" + esc(x.user_id) + '">Quitar «' + esc(x.titulo || "Sin título") + "» de su perfil…</button>").join("") + "</div>" : "") +
+    '<div class="f"></div></article>';
 }
+// Quitar una colaboración (Normas §3): avisa a la persona y a quien administra el proyecto.
+const PLANTILLA_COLAB = "Esta colaboración no refleja un aporte real al proyecto. Atribuirse un trabajo ajeno va contra las Normas de la comunidad (punto 3, «@usuario, nombres y perfiles»).";
 const FORM_PERFIL = {
   pedir: ["Mensaje para quien tiene el perfil", "Lo recibe como aviso, junto a «Te pedimos un cambio en tu perfil». Di qué cambiar.", "Pedir y avisar", "Le pedimos el cambio. Se avisó a quien reportó."],
   nombre: ["Mensaje (opcional)", "Lo recibe como aviso junto al nombre nuevo. Deja el nombre vacío para que se muestre su @usuario.", "Cambiar y avisar", "Nombre visible cambiado. Se avisó a quien reportó."],
@@ -289,6 +295,19 @@ const FORM_PERFIL = {
   ocultar: ["Mensaje para quien tiene el perfil", "Lo recibe como aviso, junto a «Ocultamos tu perfil». Puede apelar desde Escríbenos.", "Ocultar y avisar", "Perfil oculto. Se avisó a su dueño y a quien reportó."],
 };
 function enlazarPerfiles() {
+  $("lista").querySelectorAll("[data-cbq]").forEach((b) => b.onclick = () => {
+    const caso = b.closest("[data-perfil]"), f = caso.querySelector(".f"), [p, usr] = b.dataset.cbq.split("|");
+    f.innerHTML = '<div class="forma"><label>Mensaje para la persona <small>Lo recibe como aviso, junto a «Quitamos … de tu perfil». También se avisa a quien administra el proyecto, que ya no la podrá volver a aceptar.</small><textarea id="cb-t">' + esc(PLANTILLA_COLAB) + "</textarea></label>" +
+      '<div class="acc sin"><button type="button" class="btn" id="cb-no">Cancelar</button><button type="button" class="btn peligro" id="cb-si">Quitar y avisar</button></div></div>';
+    f.querySelector("#cb-no").onclick = () => { f.innerHTML = ""; };
+    f.querySelector("#cb-si").onclick = async () => {
+      const mensaje = f.querySelector("#cb-t").value.trim(); if (!mensaje) { toast("Explica el motivo a la persona."); return; }
+      const { error } = await sb.rpc("mod_colaboracion", { p, u: usr, mensaje });
+      if (error) { toast(limite(error) || error.message); return; }
+      toast("Colaboración quitada. Se avisó a la persona y a quien administra el proyecto."); await cargar();
+    };
+    f.querySelector("#cb-t").focus();
+  });
   $("lista").querySelectorAll("[data-pfres]").forEach((b) => b.onclick = async () => {
     const clave = b.closest("[data-perfil]").dataset.perfil;
     if (b.dataset.pfres === "mala_fe" && b.dataset.seguro !== "1") { b.dataset.seguro = "1"; b.textContent = "¿Todos de mala fe? Toca de nuevo"; return; }
@@ -700,12 +719,13 @@ async function nombres() {
 function registro() {
   const A = { suspender: "Suspendió", restaurar: "Restauró", reportes_desestimado: "Desestimó reportes", reportes_mala_fe: "Marcó mala fe", explorar_quitar: "Sacó de Explorar", explorar_permitir: "Permitió Explorar", responder: "Respondió un mensaje", sugerencia: "Revisó una sugerencia", anunciar_funcion: "Anunció una herramienta", boletin: "Envió el boletín", documentos_aviso: "Avisó una versión nueva de los documentos", cuenta_inactiva: "Se borró una cuenta inactiva (150 días)", inactiva_aviso: "Aviso por inactividad", inactiva_vuelve: "Una cuenta avisada volvió a entrar", inactiva_error: "No se pudo revisar una cuenta inactiva", precio_quitado: "Quitó un precio compartido", precio_cerrado: "Cerró reportes de un precio que ya no estaba", precio_desestimado: "Desestimó reportes de un precio", precio_mala_fe: "Marcó mala fe (precio)", usuario_tipeo: "Corrigió un @usuario (tipeo)", usuario_normas: "Cambió un @usuario por las Normas", ofensa_agregar: "Sumó una palabra a la lista de ofensas", ofensa_quitar: "Quitó una palabra de la lista de ofensas",
     perfil_desestimado: "Desestimó reportes de un perfil", perfil_mala_fe: "Marcó mala fe (perfil)", perfil_pedir: "Pidió un cambio en un perfil", perfil_nombre: "Cambió el nombre visible de un perfil",
-    perfil_usuario: "Resolvió un perfil cambiando su @usuario", perfil_ocultar: "Ocultó un perfil", perfil_mostrar: "Volvió a mostrar un perfil", perfil_cerrar: "Cerró reportes de un perfil que ya no se ve" };
+    perfil_usuario: "Resolvió un perfil cambiando su @usuario", perfil_ocultar: "Ocultó un perfil", perfil_mostrar: "Volvió a mostrar un perfil", perfil_cerrar: "Cerró reportes de un perfil que ya no se ve", colabora_quitada: "Quitó una colaboración de un perfil" };
   const extra = (r) => { const d = r.detalle || {};
     if (r.accion === "inactiva_aviso") return " · " + (d.etapa === 2 ? "segundo (120 días)" : "primero (90 días)") + (d.borra ? ", se borraría el " + esc(fechaDia(d.borra)) : "");
     if (r.accion === "inactiva_vuelve") return " · tenía el " + (d.etapa === 2 ? "segundo" : "primer") + " aviso; todo se reinició";
     if (r.accion === "inactiva_error") return " · código " + esc(d.error || "");
     if (/^usuario_/.test(r.accion)) return " · @" + esc(d.antes || "(sin @usuario)") + " → @" + esc(d.despues || "") + (d.mensaje ? " · " + esc(d.mensaje.slice(0, 120)) : "");
+    if (r.accion === "colabora_quitada") return " · @" + esc(d.usuario || "") + " · «" + esc(d.proyecto || "") + "»" + (d.mensaje ? " · " + esc(d.mensaje.slice(0, 120)) : "");
     if (/^perfil_/.test(r.accion)) return " · @" + esc(d.usuario || "") + (d.nuevo != null && r.accion === "perfil_nombre" ? " → «" + esc(d.nuevo || "@" + (d.usuario || "")) + "»" : "") + (d.mensaje ? " · " + esc(d.mensaje.slice(0, 120)) : "");
     if (/^precio_/.test(r.accion)) return " · " + esc(d.proveedor || "") + (d.mensaje ? " · " + esc(d.mensaje.slice(0, 120)) : "");
     return d.mensaje || d.motivo ? " · " + esc(MOTIVOS[d.motivo] || "") + " " + esc((d.mensaje || "").slice(0, 120)) : ""; };

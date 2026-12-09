@@ -162,6 +162,9 @@ dialog::backdrop{background:var(--velo)}
 .dos{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media (max-width:420px){.dos{grid-template-columns:1fr}}
 .check.exp{align-items:flex-start;border:1px solid var(--line);border-radius:0;padding:10px 12px;line-height:1.45}
 .check.exp input{margin-top:3px}
+#colab-panel{background:var(--card);padding:14px 16px;margin-bottom:12px}
+#colab-panel[hidden]{display:none}
+#colab-ver{min-height:44px;font-size:15px}
 </style>
 </head>
 <body data-vista="editar">
@@ -271,6 +274,7 @@ function armar() {
     '<div class="acc"><span class="guardado" id="guardado" aria-live="polite">Borrador guardado</span><button type="button" class="btn" id="b-comp">Compartir</button><button type="button" class="btn prim" id="b-pub">Publicar</button></div></div>' +
     (V.suspendida ? suspensionHTML() : "") +
     (V.publicada && UMOD ? UMOD.franjaUsuario(ESP_U) : "") +
+    '<div id="colab-franja"></div>' +
     (!ACC.publica ? '<div class="aviso" style="margin-bottom:12px">' + (ACC.invitado ? "Publica quien creó el proyecto." : "En un equipo, publica quien lo administra.") + " Prepara el borrador aquí y avísale cuando esté listo para revisarlo.</div>" : "") +
     (RO ? '<div class="aviso" style="margin-bottom:12px">' + CANDADO + " Este proyecto está en solo lectura en el plan gratis: puedes preparar el borrador y despublicar, pero no publicar cambios.</div>" : "") +
     '<div class="modo" role="group" aria-label="Vista"><button type="button" data-vista="editar" aria-pressed="true">Editar</button><button type="button" data-vista="previa" aria-pressed="false">Vista previa</button></div>' +
@@ -281,6 +285,22 @@ function armar() {
   if ($("ap-b")) $("ap-b").onclick = apelar;
   $("b-comp").onclick = abrirCompartir;
   pintarPanel(); pintarPrevia(); pintarEstado();
+  franjaColabora();
+}
+// «En lo que he colaborado»: quien administra acepta o quita aquí también a quienes piden mostrar el proyecto en su perfil.
+async function franjaColabora() {
+  const caja = $("colab-franja"); if (!caja || !ACC.publica) return;
+  const C = await import("../../js/colabora.js").catch(() => null); if (!C) return;
+  let data = null; try { ({ data } = await sb.rpc("colaboraciones_proyecto", { p: P.id })); } catch (e) {}
+  const L = data || [], piden = L.filter((x) => x.estado === "pedida").length, muestran = L.filter((x) => x.estado === "aceptada").length;
+  if (!piden && !muestran) { caja.innerHTML = ""; return; }
+  caja.innerHTML = '<div class="fx-aviso" role="status"><div><b>' + (piden ? piden + (piden === 1 ? " persona pide" : " personas piden") + " mostrar este proyecto en su perfil" : "En perfiles") + "</b><span>" +
+      (muestran ? muestran + (muestran === 1 ? " persona lo muestra" : " personas lo muestran") + " en «En lo que he colaborado»" + (V.publicada ? "." : ": se verá cuando publiques la vitrina.") : "Se ve solo si lo aceptas y la vitrina está publicada.") +
+    '</span></div><div class="fx-aviso-acc"><button type="button" class="fx-link" id="colab-ver" aria-expanded="false">Revisar</button></div></div><div id="colab-panel" hidden></div>';
+  $("colab-ver").onclick = async () => {
+    const pn = $("colab-panel"), abre = pn.hidden; pn.hidden = !abre; $("colab-ver").setAttribute("aria-expanded", String(abre));
+    if (abre) await C.panelColabora(pn, P.id, { alCambiar: () => {} });
+  };
 }
 function pintarEstado() {
   const pub = paraPublicar(B, PL);

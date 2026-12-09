@@ -84,6 +84,9 @@ button{cursor:pointer}
 .eq-presencia{display:inline-flex;align-items:center;gap:6px;color:var(--good);font-size:13px}
 .eq-presencia i{width:8px;height:8px;border-radius:50%;background:var(--good)}
 .eq-acc{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+.eq-acc .n{font-family:var(--f-num);font-size:12px;font-weight:700;margin-left:6px;padding:0 6px;border-radius:var(--r-s);background:var(--btn);color:var(--btn-tx)}
+.per-colab{border-top:1px solid var(--line);padding-top:10px}
+.per-colab:empty{display:none}
 .eq-conf{flex-basis:100%;display:flex;flex-direction:column;gap:10px;padding-top:6px}
 .eq-conf[hidden]{display:none}
 .eq-conf p{margin:0}
@@ -983,6 +986,17 @@ async function activarEquipo() {
     };
   };
   presencia();
+  // «En lo que he colaborado»: quien administra ve en el botón cuántas personas piden mostrar el proyecto en su perfil.
+  if (ACC.publica && $("eq-personas")) import("../js/colabora.js").then(async (C) => {
+    marcarPersonas(await C.pendientesColabora(P.id));
+    if (!COLAB_ABIERTO && new URLSearchParams(location.search).get("colaboran")) { COLAB_ABIERTO = true; await personas(); const pc = $("per-colab"); if (pc) pc.scrollIntoView({ block: "start" }); }
+  }).catch(() => {});
+}
+let COLAB_ABIERTO = false;
+function marcarPersonas(n) {
+  const b = $("eq-personas"); if (!b) return;
+  const v = b.querySelector(".n"); if (v) v.remove();
+  if (n > 0) b.insertAdjacentHTML("beforeend", '<span class="n" aria-label="' + n + (n === 1 ? " persona pide" : " personas piden") + ' mostrarlo en su perfil">' + n + "</span>");
 }
 /* ---- personas invitadas: qué puede hacer cada una, por área ---- */
 const NIVEL = { editar: "Edita", ver: "Ve", no: "No ve" }, CICLO = { editar: "ver", ver: "no", no: "editar" };
@@ -1025,6 +1039,7 @@ async function personas() {
         '<button type="submit" class="btn primario">Enviar invitación</button></div><div class="per-presets" role="group" aria-label="Empezar desde">' + PRESETS.map(([k, n], i) => '<button type="button" data-preset="' + k + '" aria-pressed="' + (i === 0) + '">' + n + "</button>").join("") + "</div>" +
         chips({ rol: "editor", areas: {} }, true, "nueva") + '<p class="hint">Le llega un correo con un enlace que solo funciona con esa dirección y vence en 14 días. Si no tiene cuenta, la crea gratis al entrar; este proyecto no le ocupa cupo. ' +
         (D.mas ? "Te quedan " + (D.max - usados) + " de " + D.max + "." : "En el plan gratis, 1 persona por proyecto.") + "</p></form>") : "") +
+    (yoDueno ? '<div class="per-colab" id="per-colab"></div>' : "") +
     '<div class="eq-botones"><button type="button" class="btn" id="eq-no">Cerrar</button></div>';
   $("eq-no").onclick = () => { conf.hidden = true; };
   conf.querySelectorAll("[data-chips]").forEach((el) => {
@@ -1070,6 +1085,7 @@ async function personas() {
       personas();
     };
   }
+  if (yoDueno && $("per-colab")) { try { await (await import("../js/colabora.js")).panelColabora($("per-colab"), P.id, { alCambiar: marcarPersonas }); } catch (e) {} }
 }
 // Abierto al equipo o reservado a personas elegidas (quien administra siempre lo ve).
 async function quienLoVe() {

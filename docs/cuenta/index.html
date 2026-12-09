@@ -74,7 +74,7 @@ details.borrar[open] summary{margin-bottom:8px}
   <main id="app"><div class="fx-empty">Cargando…</div></main>
 </div>
 <script type="module">
-import { sb, $, esc, toast, hace, fecha, navApp, conSesion, plan, espacio, espacios, cambiarEspacio, limite, avisos, u, fechaDocs, estadoLegal, DOCUMENTOS, NOMBRE_DOC, usuariosActivos, modoPrueba, franjaPrueba, urlVitrina, lado } from "../js/forja.js";
+import { sb, $, esc, toast, hace, fecha, navApp, conSesion, plan, espacio, espacios, cambiarEspacio, limite, avisos, u, fechaDocs, estadoLegal, DOCUMENTOS, NOMBRE_DOC, usuariosActivos, colaboracionesActivas, modoPrueba, franjaPrueba, urlVitrina, lado } from "../js/forja.js";
 import { MOTIVO_PRECIO } from "../js/precios.js";
 navApp(null);
 const TIPO = { contacto: "Contacto o consulta", privacidad: "Mis datos personales", apelacion: "Apelación" };
@@ -105,6 +105,8 @@ conSesion($("app"), async (ses) => {
   const ACT = await usuariosActivos(), ESPS = ACT ? await espacios() : [], PRUEBA = ACT && await modoPrueba();
   // Perfil público de cada espacio que administras (Términos §10): parte apagado.
   const PERF = ACT ? ((await sb.from("perfiles").select("*")).data || []) : [];
+  // «En lo que he colaborado» (desde la versión 2026-12-09-2): solo en tu perfil personal.
+  const COLAB = ACT && await colaboracionesActivas();
   const LECT = (lc.data || []).filter((x) => Object.keys(x.respuestas || {}).length || (x.comentarios || []).length);
   PREFS = pf.data || { boletin: false, funciones: true, vitrinas: true }; TIENE_PREFS = !!pf.data;
   const creada = ses.user.created_at ? fecha(ses.user.created_at) : "";
@@ -123,7 +125,8 @@ conSesion($("app"), async (ses) => {
   if (ACT) sec("perfil", "Perfil", "Perfil", "persona", "Tu @usuario y tu perfil público. El @usuario forma la dirección de tus vitrinas; el perfil es optativo, parte apagado y nunca muestra tu correo.",
     (PRUEBA ? franjaPrueba("Tu @usuario y tu perfil") : "") +
     ESPS.map((e, i) => '<section class="blq esp-perfil" id="' + (i === 0 ? "usuario" : "pf-" + e.id) + '"><h2>' + (e.tipo === "equipo" ? "Equipo «" + esc(e.nombre) + "»" : "Tú") + "</h2>" +
-      '<h3 class="sub2">@usuario</h3><div data-u="' + i + '"></div><h3 class="sub2">Perfil público</h3><div data-pf="' + i + '"></div></section>').join(""));
+      '<h3 class="sub2">@usuario</h3><div data-u="' + i + '"></div><h3 class="sub2">Perfil público</h3><div data-pf="' + i + '"></div>' +
+      (COLAB && e.tipo === "personal" ? '<h3 class="sub2" id="colaboro">En lo que he colaborado</h3><div data-cb></div>' : "") + "</section>").join(""));
   sec("equipos", "Equipos", "Equipos", "grupo", "Los equipos de los que eres parte y los proyectos que otras personas compartieron contigo. Solo lo ves tú: tu perfil público no muestra a qué equipos perteneces.",
     (EQUIPOS.length ? EQUIPOS.map((e) => '<section class="blq eq"><div class="fila"><h2>' + esc(e.nombre) + "</h2>" + (e.usuario && ACT ? '<span class="eq-u">@' + esc(e.usuario) + "</span>" : "") + "</div>" +
         "<p>" + ROL[e.rol] + " · " + esc(e.plan === "estudio" ? "Forja Estudio" : e.mas ? "Forja Más" : "Plan gratis") + ". " + (e.rol === "dueno" ? "Decides quién entra, sus roles y qué se publica." : e.rol === "editor" ? "Plantas y editas los proyectos abiertos al equipo." : "Ves los proyectos abiertos al equipo.") + "</p>" +
@@ -153,11 +156,11 @@ conSesion($("app"), async (ses) => {
   sec("documentos", "Documentos que aceptaste", "Documentos", "hoja", "Los documentos de Forja y la versión que aceptaste de cada uno.",
     '<section class="blq"><div class="docs">' + DOCUMENTOS.map((d) => { const a = (ac.data || []).find((x) => x.documento === d); return '<a href="../' + d + '/"><b>' + NOMBRE_DOC[d] + "</b><small>" + (a ? "Versión del " + fechaDocs(EL, a.version) + (a.aceptado_en ? ", aceptada el " + fecha(a.aceptado_en) : "") : "Sin aceptar") + "</small></a>"; }).join("") + "</div></section>");
   sec("datos", "Tus datos", "Datos", "archivado", "Descarga todo lo que guardaste o borra tu cuenta.",
-    '<section class="blq" id="datos"><h2>Descargar mis datos</h2><p>Todo lo que guardaste en Forja en un archivo JSON: ' + (ACT ? "tu @usuario y tu perfil público, " : "") + 'proyectos, escritura, referentes y obras analizadas, pizarras, bitácora, ideas del Semillero, rondas de lectores beta (las tuyas y lo que respondiste en otras), cotizaciones, vitrinas, sugerencias, mensajes y reportes. Para tus proyectos, la <b>biblia</b> de cada uno es una copia más legible.</p><div class="acc"><button class="btn" type="button" id="descargar">Descargar mis datos</button></div></section>' +
-    '<section class="blq zona"><h2>Borrar mi cuenta</h2><p>Se borran de inmediato tu correo, ' + (ACT ? "tu perfil público, " : "") + 'tus proyectos (con sus ideas del Semillero, rondas de lectores beta y todo lo demás), vitrinas publicadas, cotizaciones, precios compartidos, lo que respondiste como lector beta, mensajes, sugerencias, reportes y avisos. No se puede deshacer. ' + (ACT ? "Tu @usuario queda bloqueado 30 días y después otra persona lo puede tomar. " : "") + 'Si tienes proyectos importantes, descarga tus datos antes.</p>' +
+    '<section class="blq" id="datos"><h2>Descargar mis datos</h2><p>Todo lo que guardaste en Forja en un archivo JSON: ' + (ACT ? "tu @usuario y tu perfil público" + (COLAB ? " (con los proyectos en que colaboras)" : "") + ", " : "") + 'proyectos, escritura, referentes y obras analizadas, pizarras, bitácora, ideas del Semillero, rondas de lectores beta (las tuyas y lo que respondiste en otras), cotizaciones, vitrinas, sugerencias, mensajes y reportes. Para tus proyectos, la <b>biblia</b> de cada uno es una copia más legible.</p><div class="acc"><button class="btn" type="button" id="descargar">Descargar mis datos</button></div></section>' +
+    '<section class="blq zona"><h2>Borrar mi cuenta</h2><p>Se borran de inmediato tu correo, ' + (ACT ? "tu perfil público" + (COLAB ? " (también lo que mostrabas en «En lo que he colaborado»)" : "") + ", " : "") + 'tus proyectos (con sus ideas del Semillero, rondas de lectores beta y todo lo demás), vitrinas publicadas, cotizaciones, precios compartidos, lo que respondiste como lector beta, mensajes, sugerencias, reportes y avisos. No se puede deshacer. ' + (ACT ? "Tu @usuario queda bloqueado 30 días y después otra persona lo puede tomar. " : "") + 'Si tienes proyectos importantes, descarga tus datos antes.</p>' +
     '<details class="borrar"><summary>Quiero borrar mi cuenta</summary><form class="forma" id="f-borrar"><label>Escribe BORRAR para confirmar<input id="b-conf" autocomplete="off" spellcheck="false"></label><div class="acc"><button class="btn peligro lleno" type="submit" id="b-si" disabled>Borrar mi cuenta para siempre</button></div></form></details></section>');
   // Las direcciones de siempre (cuenta/#usuario, #escribenos, #datos…) abren su parte.
-  const ALIAS = { usuario: "perfil", "b-avisos": "avisos" };
+  const ALIAS = { usuario: "perfil", "b-avisos": "avisos", colaboro: "perfil" };
   const desdeHash = () => { const h = location.hash.slice(1); const k = ALIAS[h] || h; return SEC.some((x) => x.k === k) ? k : null; };
   let ACTUAL = desdeHash() || "cuenta";
   $("app").innerHTML = '<div class="fx-panel">' + lado(SEC, ACTUAL, { titulo: "Mi cuenta", sub: ses.user.email, etiqueta: "Partes de Mi cuenta" }) +
@@ -183,6 +186,8 @@ conSesion($("app"), async (ses) => {
       bloqueUsuario($("app").querySelector('[data-u="' + i + '"]'), e, { alCambiar: () => setTimeout(() => location.reload(), 1400) });
       bloquePerfil($("app").querySelector('[data-pf="' + i + '"]'), e, PERF.find((x) => x.espacio_id === e.id) || null, { alCambiar: () => setTimeout(() => location.reload(), 1400) });
     });
+    const cb = $("app").querySelector("[data-cb]");
+    if (cb) { await (await import("../js/colabora.js")).bloqueColabora(cb); if (location.hash === "#colaboro") $("colaboro").scrollIntoView(); }
   }
   const n = await avisos($("avisos"));
   $("sin-avisos").hidden = n > 0;
@@ -238,6 +243,7 @@ async function descargar() {
   const { data: e } = await sb.from("espacios").select("*").eq("id", esp).maybeSingle(); out.espacio = e;
   { const p = (await espacios()).find((x) => x.id === esp) || {}; if (p.usuario) out.usuario = { usuario: p.usuario, ultimo_cambio: p.usuario_cambio || null, anterior: p.usuario_anterior || null }; }
   { const { data } = await sb.from("perfiles").select("encendido,nombre,bio,imagen,enlaces,oculto,ocultado,pedido,creado_en,actualizado_en").eq("espacio_id", esp).maybeSingle(); if (data) out.perfil_publico = data; }
+  { const { data } = await sb.rpc("mis_colaboraciones"); if (data && data.estado === "activo") out.en_lo_que_he_colaborado = (data.proyectos || []).filter((x) => x.colaboracion).map((x) => ({ proyecto: x.nombre, de: x.de, ...x.colaboracion })); }
   { const { data } = await sb.rpc("mis_seguidas"); out.proyectos_que_sigues = data || []; }
   { const { data } = await sb.rpc("mis_anotadas"); out.recompensas_en_que_te_anotaste = data || []; }
   { const { data } = await sb.rpc("mis_lecturas"); out.rondas_en_que_lees_o_pruebas = (data || []).map(({ token, ...x }) => x); }

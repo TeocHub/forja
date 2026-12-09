@@ -1,5 +1,6 @@
 // Forja · perfil público en /<usuario> (Términos §10, Normas §3, §8 y §12, Privacidad §2 y §6 desde la versión 2026-12-09).
-// Optativo y parte apagado: nombre visible (si está vacío, el @usuario), bio corta, imagen por enlace, enlaces y las vitrinas publicadas.
+// Optativo y parte apagado: nombre visible (si está vacío, el @usuario), bio corta, imagen por enlace, enlaces y las vitrinas publicadas;
+// desde la 2026-12-09-2, también «En lo que he colaborado» (colabora.js), solo en perfiles personales.
 // Nunca correo, edad ni domicilio. El de un equipo lo editan sus dueños y nunca muestra la lista de personas.
 // La base decide todo (privado.perfil_visible, guardar_perfil, ver_perfil); aquí solo se muestra y se ayuda a llenarlo.
 //   paginaPerfil(raiz, usuario)  la página pública (la abre 404.html por medio de vitrina-pagina.js)
@@ -141,6 +142,8 @@ export async function paginaPerfil(raiz, usuario) {
   meta('meta[name="description"]', desc); meta('meta[property="og:title"]', nombre + " · Forja"); meta('meta[property="og:description"]', desc);
   const { data: ses } = await sb.auth.getSession();
   const d = V[0], resto = V.slice(1), prueba = await modoPrueba();
+  // «En lo que he colaborado» (desde la versión 2026-12-09-2): vitrinas de proyectos ajenos o de un equipo, con su aporte. Nunca en el perfil de un equipo.
+  const C = p.equipo ? [] : (p.colaboraciones || []), COL = C.length ? await import("./colabora.js") : null;
   raiz.innerHTML = '<div class="pf"><header><nav data-forja-nav></nav></header><main>' + (prueba ? franjaPrueba("Este perfil") : "") + cabeceraHTML(p) +
     '<section class="pf-vit" aria-labelledby="pf-vit-t"><span class="fx-marcas cat" aria-hidden="true"></span><h2 id="pf-vit-t">Vitrinas</h2>' +
     (d ? '<a class="pf-dest" href="' + esc(urlVitrina(d)) + '">' + portada(d) + '<div class="pf-dest-t">' + etiqueta(d.tipo, TIPOS[d.tipo] || "Proyecto") + "<h3>" + esc(d.titulo || "Sin título") + "</h3>" + (d.lema ? "<p>" + esc(d.lema) + "</p>" : "") + estado(d) +
@@ -148,11 +151,13 @@ export async function paginaPerfil(raiz, usuario) {
       (resto.length ? '<div class="pf-mas"><div class="pf-mas-cab"><h3>Más de @' + esc(p.usuario) + "</h3>" + (resto.length > 2 ? '<span class="pf-flechas"><button type="button" data-ir="-1" aria-label="Anteriores">' + ico("atras", 20) + '</button><button type="button" data-ir="1" aria-label="Siguientes">' + ico("flecha", 20) + "</button></span>" : "") + "</div>" +
         '<div class="pf-estante" id="pf-estante">' + resto.map((x) => '<a class="pf-lomo" href="' + esc(urlVitrina(x)) + '">' + portada(x) + '<span class="pf-lomo-t"><b>' + esc(x.titulo || "Sin título") + "</b>" + etiqueta(x.tipo, TIPOS[x.tipo] || "Proyecto") + "</span></a>").join("") + "</div></div>" : "")
       : '<div class="fx-empty">' + esc(nombre) + " todavía no publica vitrinas.</div>") + "</section>" +
+    (C.length ? COL.rolloColabora(C, { portada, quien: nombre }) : "") +
     (ses.session ? "" : '<section class="fx-cierre">' + fAvance(3, 160) + '<div><h2>¿Tú también estás creando algo?</h2><p>En Forja ordenas tu proyecto desde la primera chispa hasta su vitrina. Es gratis y solo pide tu correo.</p><a class="fx-btn" href="' + u("entrar/") + '">Crear mi cuenta</a></div></section>') +
     '<footer class="pf-pie"><span>Perfil de @' + esc(p.usuario) + ' en <a href="' + RAIZ + '">Forja</a> · <a href="' + u("normas/#nombres") + '">Normas</a></span><button type="button" class="fx-link" id="pf-reportar">Reportar este perfil</button></footer></main></div>';
   nav(null);
   const est = document.getElementById("pf-estante");
   raiz.querySelectorAll("[data-ir]").forEach((b) => b.onclick = () => est.scrollBy({ left: +b.dataset.ir * (est.querySelector(".pf-lomo").offsetWidth + 14) * 2, behavior: "smooth" }));
+  if (COL) { COL.activarRollo(raiz); enlazarPerfiles(raiz); }
   document.getElementById("pf-reportar").onclick = () => reportar(p.usuario);
   if (location.hash === "#reportar") reportar(p.usuario);
 }
