@@ -69,6 +69,11 @@ export async function porDireccion() {
   if (data) { if (location.pathname !== "/" + usuario + "/" + nombre) history.replaceState(null, "", u(usuario + "/" + nombre).slice(location.origin.length) + location.search + location.hash); mostrar(data); return; }
   const r = await sb.rpc("ver_direccion", { usuario, proyecto: nombre });
   if (r.data && r.data.estado === "vitrina" && (r.data.usuario !== usuario || r.data.nombre !== nombre)) { ir(r.data.usuario + "/" + r.data.nombre); return; }
+  // Cuentas probadoras: la dirección nueva ya existe para ellas, pero la vitrina publicada aún no tiene el @usuario (llega el 24 de diciembre).
+  if (r.data && r.data.estado === "vitrina" && r.data.slug) {
+    const v = await sb.from("vitrinas_publicadas").select(COLS).eq("slug", r.data.slug).maybeSingle();
+    if (v.data) { mostrar({ ...v.data, usuario: v.data.usuario || r.data.usuario }); return; }
+  }
   nada("No encontramos esta vitrina", "Revisa que el enlace esté completo. También puede que su creador la haya retirado o cambiado de dirección.");
 }
 

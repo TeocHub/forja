@@ -4625,3 +4625,80 @@ AS $function$
         'cuenta_dias', (select extract(day from now() - u.created_at)::int from auth.users u where u.id = r0.autor)) order by r0.creado_en)) g
     from public.reportes_precios r0 where r0.estado = 'pendiente' group by r0.precio_ref) t;
 $function$;
+
+-- ===================================================================
+-- Probadores del @usuario y el perfil (2026-12-09): cuentas del equipo que lo prueban antes de que rija la versión 2026-12-09.
+-- Para ellas privado.usuarios_activos() ya es true (eligen @usuario, arman su perfil y lo ven); para el resto y sin cuenta, sigue apagado.
+-- Nada se hace público antes de tiempo: el @usuario solo pasa a vitrinas_publicadas (direcciones, Explorar, «Vitrina de @usuario»,
+-- correos) cuando privado.usuarios_publicos() es true, y 'forja-usuarios-dir' lo completa cada hora desde ese día.
+-- Las filas de probadores se cargan con el conector (nunca en el repo): insert into privado.probadores(user_id) values ('<id>');
+
+create table privado.probadores(
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  desde timestamptz not null default now()
+);
+revoke all on privado.probadores from public, anon, authenticated;
+
+-- Lo público: solo cuando rige la versión 2026-12-09.
+create or replace function privado.usuarios_publicos() returns boolean language sql stable security definer set search_path = '' as $$
+  select coalesce(privado.legal_vigente() >= '2026-12-09', false) $$;
+
+-- Encendido para quien llama: lo público, o una cuenta probadora.
+create or replace function privado.usuarios_activos() returns boolean language sql stable security definer set search_path = '' as $$
+  select privado.usuarios_publicos() or exists(select 1 from privado.probadores p where p.user_id = auth.uid()) $$;
+
+-- La web pregunta si la cuenta prueba (para encender las páginas y mostrar la franja «Modo prueba»).
+create or replace function public.soy_probador() returns boolean language sql stable security definer set search_path = '' as $$
+  select exists(select 1 from privado.probadores p where p.user_id = auth.uid()) and not privado.usuarios_publicos() $$;
+
+-- El @usuario llega a las vitrinas publicadas solo cuando es público.
+create or replace function privado.t_publicada_dir() returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  select case when privado.usuarios_publicos() then e.usuario end, v.nombre into new.usuario, new.nombre
+    from public.vitrinas v join public.espacios e on e.id = v.espacio_id where v.id = new.vitrina_id;
+  return new;
+end $$;
+
+create or replace function privado.t_espacio_usuario() returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if privado.usuarios_publicos() then
+    update public.vitrinas_publicadas p set usuario = new.usuario from public.vitrinas v where v.id = p.vitrina_id and v.espacio_id = new.id;
+  end if;
+  return new;
+end $$;
+
+-- Desde que es público, completa el @usuario de las vitrinas publicadas (lo eligieron probadores antes, o se escapó un cambio).
+create or replace function privado.publicar_usuarios() returns integer language plpgsql security definer set search_path = '' as $$
+declare n int := 0;
+begin
+  if not privado.usuarios_publicos() then return 0; end if;
+  update public.vitrinas_publicadas p set usuario = e.usuario from public.vitrinas v join public.espacios e on e.id = v.espacio_id
+    where v.id = p.vitrina_id and p.usuario is distinct from e.usuario;
+  get diagnostics n = row_count;
+  return n;
+end $$;
+
+revoke all on function privado.usuarios_publicos(), privado.publicar_usuarios() from public, anon, authenticated;
+revoke all on function public.soy_probador() from public, anon;
+grant execute on function public.soy_probador() to authenticated;
+
+select cron.schedule('forja-usuarios-dir', '3 * * * *', 'select privado.publicar_usuarios()');
+
+-- ver_direccion trae también el slug (para las cuentas probadoras, que ven la dirección nueva antes de que el @usuario llegue a la vitrina publicada)
+create or replace function public.ver_direccion(usuario text, proyecto text default null) returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare esp public.espacios; b privado.usuarios_bloqueados; k text := replace(lower(coalesce(usuario, '')), '-', ''); pr text := lower(coalesce(proyecto, '')); s text;
+begin
+  if not privado.usuarios_activos() or k = '' then return jsonb_build_object('estado', 'nada'); end if;
+  select * into esp from public.espacios x where x.usuario_clave = k;
+  if not found then
+    select * into b from privado.usuarios_bloqueados x where x.clave = k and x.redirige and x.hasta > now() and x.espacio_id is not null;
+    if found then select * into esp from public.espacios x where x.id = b.espacio_id; end if;
+    if esp.usuario is null then return jsonb_build_object('estado', 'nada'); end if;
+  end if;
+  if pr = '' then return jsonb_build_object('estado', 'perfil', 'usuario', esp.usuario); end if;
+  select p.slug into s from public.vitrinas v join public.vitrinas_publicadas p on p.vitrina_id = v.id where v.espacio_id = esp.id and v.nombre = pr and p.visible;
+  if s is not null then
+    return jsonb_build_object('estado', 'vitrina', 'usuario', esp.usuario, 'nombre', pr, 'slug', s);
+  end if;
+  return jsonb_build_object('estado', 'nada');
+end $$;

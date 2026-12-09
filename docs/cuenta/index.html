@@ -68,7 +68,7 @@ details.borrar[open] summary{margin-bottom:8px}
   <main id="app"><div class="fx-empty">Cargando…</div></main>
 </div>
 <script type="module">
-import { sb, $, esc, toast, hace, fecha, navApp, conSesion, plan, espacio, espacios, limite, avisos, u, fechaDocs, estadoLegal, DOCUMENTOS, NOMBRE_DOC, usuariosActivos, urlVitrina } from "../js/forja.js";
+import { sb, $, esc, toast, hace, fecha, navApp, conSesion, plan, espacio, espacios, limite, avisos, u, fechaDocs, estadoLegal, DOCUMENTOS, NOMBRE_DOC, usuariosActivos, modoPrueba, franjaPrueba, urlVitrina } from "../js/forja.js";
 import { MOTIVO_PRECIO } from "../js/precios.js";
 navApp(null);
 const TIPO = { contacto: "Contacto o consulta", privacidad: "Mis datos personales", apelacion: "Apelación" };
@@ -96,7 +96,7 @@ conSesion($("app"), async (ses) => {
     .sort((a, b) => String(b.creado_en).localeCompare(String(a.creado_en)));
   const EL = await estadoLegal();
   // @usuario: el personal y el de cada equipo (desde que rige la versión 2026-12-09).
-  const ACT = await usuariosActivos(), ESPS = ACT ? await espacios() : [];
+  const ACT = await usuariosActivos(), ESPS = ACT ? await espacios() : [], PRUEBA = ACT && await modoPrueba();
   // Perfil público de cada espacio que administras (Términos §10): parte apagado.
   const PERF = ACT ? ((await sb.from("perfiles").select("*")).data || []) : [];
   const LECT = (lc.data || []).filter((x) => Object.keys(x.respuestas || {}).length || (x.comentarios || []).length);
@@ -106,7 +106,7 @@ conSesion($("app"), async (ses) => {
     '<header><h1>Mi cuenta</h1><p class="lead">Tus avisos, tus mensajes con el equipo de Forja y el control de tus datos.</p></header>' +
     '<section class="blq"><div class="fila"><h2>' + esc(ses.user.email) + '</h2><span class="plan">' + (pl.mas ? pl.nombre + (pl.hasta ? " hasta el " + fecha(pl.hasta) : "") : "Plan gratis") + "</span></div>" +
     "<p>" + (creada ? "Cuenta creada el " + creada + ". " : "") + 'Entras con un enlace a tu correo, sin contraseña. <a href="../planes/">Ver los planes</a></p></section>' +
-    (ACT ? '<section class="blq" id="perfil"><h2>Perfil</h2><p>Tu @usuario y tu perfil público. El @usuario forma la dirección de tus vitrinas; el perfil es optativo, parte apagado y nunca muestra tu correo.</p>' +
+    (ACT ? '<section class="blq" id="perfil"><h2>Perfil</h2><p>Tu @usuario y tu perfil público. El @usuario forma la dirección de tus vitrinas; el perfil es optativo, parte apagado y nunca muestra tu correo.</p>' + (PRUEBA ? franjaPrueba("Tu @usuario y tu perfil") : "") +
       ESPS.map((e, i) => '<div class="esp-perfil"' + (i === 0 ? ' id="usuario"' : "") + ">" + (e.tipo === "equipo" ? '<h3 class="sub">Equipo «' + esc(e.nombre) + "»</h3>" : "") +
         '<h4 class="sub2">@usuario</h4><div data-u="' + i + '"></div><h4 class="sub2">Perfil público</h4><div data-pf="' + i + '"></div></div>').join("") + "</section>" : "") +
     '<section class="blq" id="b-avisos"><h2>Avisos</h2><div id="avisos"></div><p class="vacio" id="sin-avisos" hidden>No tienes avisos nuevos. Aquí te contamos si revisamos algo tuyo o respondemos un mensaje.</p></section>' +

@@ -439,7 +439,24 @@ export function estadoLegal(fresco = false) {
 }
 // @usuario y direcciones /usuario/proyecto (Términos §6): apagado hasta que rija la versión 2026-12-09 (la base revisa lo mismo).
 export const USUARIO_DESDE = "2026-12-09";
-export const usuariosActivos = () => estadoLegal().then((E) => !E.respaldo && !!E.vigente && E.vigente >= USUARIO_DESDE, () => false);
+// Las cuentas probadoras (privado.probadores, solo del equipo) lo ven encendido antes: la base les responde igual que desde ese día,
+// pero nada suyo se hace público (el @usuario no llega a las vitrinas publicadas hasta que rija la versión).
+let probadorP = null;
+export function modoPrueba() {
+  if (probadorP) return probadorP;
+  probadorP = (async () => {
+    const { data } = await sb.auth.getSession(); const uid = data.session && data.session.user.id; if (!uid) return false;
+    const k = "forja-probador-" + uid;
+    try { const c = sessionStorage.getItem(k); if (c !== null) return c === "1"; } catch (e) {}
+    const r = await sb.rpc("soy_probador"); const si = !r.error && r.data === true;
+    if (!r.error) try { sessionStorage.setItem(k, si ? "1" : "0"); } catch (e) {}
+    return si;
+  })().catch(() => false);
+  return probadorP;
+}
+export const usuariosActivos = () => estadoLegal().then((E) => (!E.respaldo && !!E.vigente && E.vigente >= USUARIO_DESDE) || modoPrueba(), () => false);
+// Franja para quien prueba: lo que ve todavía no es público.
+export const franjaPrueba = (que = "Esto") => '<div class="fx-aviso" role="status"><div><b>Modo prueba</b><span>' + esc(que) + " solo lo ven las cuentas que prueban. Para el resto, y sin cuenta, llega cuando rijan los documentos nuevos (24 de diciembre).</span></div></div>";
 // Dirección pública de una vitrina: /usuario/proyecto cuando su espacio ya eligió @usuario; si no, la de siempre (vitrina/?v=).
 export const rutaVitrina = (x) => (x.direccion ? x.direccion : x.usuario && x.nombre ? x.usuario + "/" + x.nombre : "vitrina/?v=" + encodeURIComponent(x.slug));
 export const urlVitrina = (x) => u(rutaVitrina(x));

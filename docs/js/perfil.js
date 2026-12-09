@@ -5,7 +5,7 @@
 //   paginaPerfil(raiz, usuario)  la página pública (la abre 404.html por medio de vitrina-pagina.js)
 //   bloquePerfil(cont, e, fila)  Mi cuenta → Perfil: encenderlo, editarlo y borrarlo
 //   enlazarPerfiles(cont)        en Explorar y en cada vitrina, el @usuario lleva al perfil si está encendido
-import { sb, u, RAIZ, esc, toast, nav, ico, limite, etiqueta, fAvance, ayudaImagenes, probarImagen, usuariosActivos, urlVitrina, timbrar } from "./forja.js";
+import { sb, u, RAIZ, esc, toast, nav, ico, limite, etiqueta, fAvance, ayudaImagenes, probarImagen, usuariosActivos, modoPrueba, franjaPrueba, urlVitrina, timbrar } from "./forja.js";
 import { TIPOS, ESTADOS } from "./guias.js";
 // ACENTO_TIPO de vitrina.js se carga solo en la página pública (vitrina.js trae la pizarra: Mi cuenta no la necesita).
 let ACENTO_TIPO = { otro: "#5b6275" };
@@ -131,7 +131,7 @@ export async function paginaPerfil(raiz, usuario) {
   if (data && data.estado === "mueve" && data.usuario) { location.replace(u(data.usuario) + location.hash); return; }
   // Un perfil apagado, oculto o de una cuenta suspendida se ve igual que un @usuario que no existe: no dice nada de nadie.
   if (!data || data.estado !== "perfil") { nada(raiz, "No hay nada que mostrar aquí", "Si buscabas una vitrina, revisa que el enlace esté completo."); return; }
-  const p = data, V = p.vitrinas || [], nombre = p.nombre || "@" + p.usuario;
+  const p = data, V = (p.vitrinas || []).map((x) => ({ ...x, usuario: x.usuario || p.usuario })), nombre = p.nombre || "@" + p.usuario;
   if (location.pathname !== "/" + p.usuario) history.replaceState(null, "", "/" + p.usuario + location.search + location.hash);
   // El color de la página lo pone su vitrina más nueva (sin tocar el «último proyecto» de quien mira).
   document.documentElement.style.setProperty("--cat", "var(--t-" + (V[0] && /^[a-z]+$/.test(V[0].tipo || "") ? V[0].tipo : "otro") + ")");
@@ -140,8 +140,8 @@ export async function paginaPerfil(raiz, usuario) {
   const meta = (sel, v) => { const m = document.querySelector(sel); if (m) m.content = v; };
   meta('meta[name="description"]', desc); meta('meta[property="og:title"]', nombre + " · Forja"); meta('meta[property="og:description"]', desc);
   const { data: ses } = await sb.auth.getSession();
-  const d = V[0], resto = V.slice(1);
-  raiz.innerHTML = '<div class="pf"><header><nav data-forja-nav></nav></header><main>' + cabeceraHTML(p) +
+  const d = V[0], resto = V.slice(1), prueba = await modoPrueba();
+  raiz.innerHTML = '<div class="pf"><header><nav data-forja-nav></nav></header><main>' + (prueba ? franjaPrueba("Este perfil") : "") + cabeceraHTML(p) +
     '<section class="pf-vit" aria-labelledby="pf-vit-t"><span class="fx-marcas cat" aria-hidden="true"></span><h2 id="pf-vit-t">Vitrinas</h2>' +
     (d ? '<a class="pf-dest" href="' + esc(urlVitrina(d)) + '">' + portada(d) + '<div class="pf-dest-t">' + etiqueta(d.tipo, TIPOS[d.tipo] || "Proyecto") + "<h3>" + esc(d.titulo || "Sin título") + "</h3>" + (d.lema ? "<p>" + esc(d.lema) + "</p>" : "") + estado(d) +
         '<span class="fx-btn borde">Ver la vitrina ' + ico("flecha", 18) + "</span></div></a>" +
