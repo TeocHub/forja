@@ -229,7 +229,7 @@ export function pintarVitrina(raiz, datos, opts = {}) {
     partes.map(([k]) => '<section class="vt-sec vt-s-' + k + (k === "historia" ? " vt-historia" : "") + (paneles ? " vt-t-" + d.diseno.tam[k] : "") + '" id="vt-' + k + '"><h2 class="vt-h2">' + SEC[k][0] + "</h2>" + SEC[k][1] + "</section>").join("") +
     (!partes.length ? '<p class="vt-vacia">' + (previa ? "Agrega la historia, imágenes o novedades desde el panel y aparecerán aquí." : "Esta vitrina se está preparando.") + "</p>" : "") +
     "</main>" +
-    '<footer class="vt-pie"><span>' + (opts.fecha ? "Actualizada el " + esc(fechaTxt(opts.fecha)) + " · " : "") + 'Vitrina hecha con <a href="' + RAIZ + '"' + (previa ? ' tabindex="-1"' : "") + ">Forja</a>" + (previa ? "" : ' · <a href="' + RAIZ + 'normas/">Normas</a> · <button type="button" class="vt-reportar" id="reportar">Reportar esta vitrina</button>') + "</span></footer>" +
+    '<footer class="vt-pie"><span>' + (opts.fecha ? "Actualizada el " + esc(fechaTxt(opts.fecha)) + " · " : "") + 'Vitrina ' + (opts.usuario ? "de <b>@" + esc(opts.usuario) + "</b>, " : "") + 'hecha con <a href="' + RAIZ + '"' + (previa ? ' tabindex="-1"' : "") + ">Forja</a>" + (previa ? "" : ' · <a href="' + RAIZ + 'normas/">Normas</a> · <button type="button" class="vt-reportar" id="reportar">Reportar esta vitrina</button>') + "</span></footer>" +
     '<dialog class="vt-caja"><button type="button" class="vt-cerrar" aria-label="Cerrar">×</button><figure></figure></dialog></div>';
 
   const vt = raiz.querySelector(".vt");

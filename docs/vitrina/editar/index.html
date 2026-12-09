@@ -172,7 +172,7 @@ dialog::backdrop{background:var(--velo)}
 <dialog id="dlg-pub"><div class="dlg" id="dlg-pub-c"></div></dialog>
 <dialog id="dlg-comp"><div class="dlg" id="dlg-comp-c"></div></dialog>
 <script type="module">
-import { sb, $, esc, toast, hace, navApp, espacio, accesoProyecto, conSesion, plan, editable, limite, MAS_PRONTO, activarAvisame, ayudaImagenes, probarImagen } from "../../js/forja.js";
+import { sb, $, esc, toast, hace, navApp, espacio, espacios, accesoProyecto, conSesion, plan, editable, limite, MAS_PRONTO, activarAvisame, ayudaImagenes, probarImagen, usuariosActivos, u as enRaiz } from "../../js/forja.js";
 import { tarjetaFuncion } from "../../js/planes.js";
 import { pintarVitrina, normal, paraPublicar, nuevaVitrina, detectar, okUrl, okColor, uid, yt, TONOS, ACENTO_TIPO, CSS_VITRINA, SEGUIR_TEXTOS, LIM, esPago, cuentaPagos, normalRecompensas, ENVIOS, MAX_TIERS, BLOQUES, SECCIONES_VT, TAMANOS } from "../../js/vitrina.js";
 import { MODOS } from "../../js/pizarra.js";
@@ -189,7 +189,10 @@ const hoy = () => new Date().toISOString().slice(0, 10);
 // Comparar contenido sin importar el orden de las claves (la base las reordena).
 const canon = (o) => JSON.stringify(o, (k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((x) => [x, v[x]])) : v));
 const palabrasDe = (t) => (String(t || "").trim().match(/\S+/g) || []).length;
-const urlPublica = () => new URL("../../vitrina/?v=" + V.slug, location.href).href;
+// Desde que rige la versión 2026-12-09, la dirección es /<usuario>/<proyecto> (ACT); sin @usuario aún, sigue la de siempre.
+let ACT = false, USU = null, ESP_U = null, UMOD = null;
+const conUsuario = () => ACT && !!USU;
+const urlPublica = () => conUsuario() ? enRaiz(USU + "/" + V.nombre) : new URL("../../vitrina/?v=" + V.slug, location.href).href;
 const slugify = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50).replace(/-+$/, "");
 try { abiertas = new Set(JSON.parse(localStorage.getItem("forja-vt-abiertas") || '["portada"]')); } catch (e) {}
 
@@ -199,6 +202,8 @@ else conSesion($("app"), async () => {
   ACC = await accesoProyecto(ID);
   if (!ACC || (ACC.areas || {}).vitrina !== "editar") { $("app").innerHTML = '<a class="vol" href="../../proyecto/?p=' + ID + '">← Volver al proyecto</a><div class="fx-empty">' + (ACC ? "Puedes ver este proyecto, pero no editar su vitrina." : "Este proyecto no existe o no tienes acceso a él.") + "</div>"; return; }
   const ESP = ACC.espacio;
+  ACT = await usuariosActivos(); USU = ACT ? ACC.usuario || null : null;
+  if (ACT) { ESP_U = (await espacios().catch(() => [])).find((x) => x.id === ESP) || null; if (ESP_U && ESP_U.usuario_anterior) UMOD = await import("../../js/usuario.js"); }
   PL = { mas: !!ACC.mas, plan: ACC.plan || (ACC.mas ? "mas" : "libre") };
   const ac = await sb.from("proyectos").select("id", { count: "exact", head: true }).eq("espacio_id", ESP).neq("estado", "archivado");
   const [pr, se, re, pz, no, vi, el] = await Promise.all([
@@ -265,6 +270,7 @@ function armar() {
     '<div class="cab"><h1>Vitrina<small>La página pública de tu proyecto</small></h1><span id="estado"></span>' +
     '<div class="acc"><span class="guardado" id="guardado" aria-live="polite">Borrador guardado</span><button type="button" class="btn" id="b-comp">Compartir</button><button type="button" class="btn prim" id="b-pub">Publicar</button></div></div>' +
     (V.suspendida ? suspensionHTML() : "") +
+    (V.publicada && UMOD ? UMOD.franjaUsuario(ESP_U) : "") +
     (!ACC.publica ? '<div class="aviso" style="margin-bottom:12px">' + (ACC.invitado ? "Publica quien creó el proyecto." : "En un equipo, publica quien lo administra.") + " Prepara el borrador aquí y avísale cuando esté listo para revisarlo.</div>" : "") +
     (RO ? '<div class="aviso" style="margin-bottom:12px">' + CANDADO + " Este proyecto está en solo lectura en el plan gratis: puedes preparar el borrador y despublicar, pero no publicar cambios.</div>" : "") +
     '<div class="modo" role="group" aria-label="Vista"><button type="button" data-vista="editar" aria-pressed="true">Editar</button><button type="button" data-vista="previa" aria-pressed="false">Vista previa</button></div>' +
@@ -291,7 +297,7 @@ const previaPronto = () => { clearTimeout(tPrevia); tPrevia = setTimeout(pintarP
 function pintarPrevia() {
   const caja = $("previa"); if (!caja || (matchMedia("(max-width: 900px)").matches && document.body.dataset.vista !== "previa")) return;
   const y = caja.scrollTop;
-  pintarVitrina(caja, paraPublicar(B, PL), { previa: true, fecha: hoy() });
+  pintarVitrina(caja, paraPublicar(B, PL), { previa: true, fecha: hoy(), usuario: conUsuario() ? USU : null });
   caja.scrollTop = y;
 }
 
@@ -452,7 +458,9 @@ function seguirHTML() {
         '<div class="fila"><button type="button" class="btn prim chico" id="av-b">Enviar a ' + t + (t === 1 ? " persona" : " personas") + '</button><span class="ayuda">Revisa bien: no se puede deshacer.</span></div>') + "</div>";
 }
 function publicacionHTML() {
-  return '<p class="ayuda">' + (!PUB ? "Aún no está publicada." : EXP ? "<b>Aparece en Explorar</b> y en su enlace." : V.fuera_de_explorar ? "Visible solo por su enlace (la moderación la sacó de Explorar)." : "Visible solo para quien tenga su enlace. Para aparecer en Explorar, márcalo al publicar.") + "</p>" + '<label class="c"><span>Dirección de la vitrina</span><span class="dir"><span>../../vitrina/?v=</span><input id="slug" value="' + esc(V.slug) + '" maxlength="60" spellcheck="false" autocapitalize="off"></span></label>' +
+  return '<p class="ayuda">' + (!PUB ? "Aún no está publicada." : EXP ? "<b>Aparece en Explorar</b> y en su enlace." : V.fuera_de_explorar ? "Visible solo por su enlace (la moderación la sacó de Explorar)." : "Visible solo para quien tenga su enlace. Para aparecer en Explorar, márcalo al publicar.") + "</p>" + (conUsuario() ? '<label class="c"><span>Dirección de la vitrina</span><span class="dir"><span title="forja.digitalmonster.cl/' + esc(USU) + '/">…/' + esc(USU) + '/</span><input id="slug" value="' + esc(V.nombre) + '" maxlength="60" spellcheck="false" autocapitalize="off"></span></label>'
+      : (ACT ? '<p class="ayuda">' + (ACC.rol === "dueno" || ACC.tipo === "personal" && !ACC.invitado ? 'Elige tu <a href="../../cuenta/#usuario">@usuario</a> para que la vitrina tenga su dirección propia (forja.digitalmonster.cl/usuario/proyecto). Mientras tanto, usa esta:' : "Cuando quien administra el espacio elija su @usuario, la vitrina tendrá su dirección propia. Mientras tanto, usa esta:") + "</p>" : "") +
+        '<label class="c"><span>Dirección de la vitrina</span><span class="dir"><span>../../vitrina/?v=</span><input id="slug" value="' + esc(V.slug) + '" maxlength="60" spellcheck="false" autocapitalize="off"></span></label>') +
     '<div class="fila"><button type="button" class="btn chico" id="b-slug">Cambiar dirección</button><span class="ayuda" id="slug-msg">Solo minúsculas, números y guiones.</span></div>' +
     (V.anterior ? '<div class="fila"><button type="button" class="btn chico" id="b-anterior">Cargar la versión publicada anterior en el borrador</button></div>' : "") +
     (PUB ? '<div class="fila"><button type="button" class="btn chico peligro" id="b-despub">Despublicar</button><span class="ayuda">La vitrina deja de verse; el borrador se conserva.</span></div>' : "");
@@ -579,12 +587,25 @@ function enlazar() {
   activarAvisame(panel);
 }
 async function cambiarSlug() {
+  if (conUsuario()) return cambiarNombre();
   const v = $("slug").value.trim().toLowerCase(), msg = $("slug-msg");
   if (v === V.slug) { msg.textContent = "Esa ya es su dirección."; return; }
   if (!/^[a-z0-9][a-z0-9-]{1,58}[a-z0-9]$/.test(v)) { msg.textContent = "Usa de 3 a 60 caracteres: minúsculas, números y guiones (sin empezar ni terminar con guion)."; msg.style.color = "var(--bad)"; return; }
   const { error } = await sb.from("vitrinas").update({ slug: v }).eq("id", V.id);
   if (error) { msg.textContent = /duplicate|unique|23505/i.test(error.message + (error.code || "")) ? "Esa dirección ya la usa otra vitrina." : "No se pudo cambiar la dirección."; msg.style.color = "var(--bad)"; return; }
   V.slug = v; msg.style.color = ""; msg.textContent = PUB ? "Listo. El enlace anterior ya no funciona: compártelo de nuevo." : "Dirección cambiada."; pintarEstado();
+}
+
+// Con @usuario se cambia solo la parte final (el nombre dentro del espacio); el slug interno no cambia (vitrina/?v= sigue llevando aquí).
+async function cambiarNombre() {
+  const v = $("slug").value.trim().toLowerCase(), msg = $("slug-msg");
+  if (v === V.nombre) { msg.textContent = "Esa ya es su dirección."; return; }
+  const p = !/^[a-z0-9][a-z0-9-]{1,58}[a-z0-9]$/.test(v) ? "formato" : ["editar", "perfil", "ajustes", "seguidores", "siguiendo", "vitrinas", "proyectos", "reportar", "index", "inicio", "404"].includes(v) ? "roto" : null; // = ROTAS de usuario.js
+  const MAL = { formato: "Usa de 3 a 60 caracteres: minúsculas, números y guiones (sin empezar ni terminar con guion).", roto: "Esa palabra rompe la dirección de la vitrina: elige otra.", ocupado: "Ya tienes otra vitrina con esa dirección." };
+  if (p) { msg.textContent = MAL[p]; msg.style.color = "var(--bad)"; return; }
+  const { error } = await sb.from("vitrinas").update({ nombre: v }).eq("id", V.id);
+  if (error) { const m = /FORJA_NOMBRE_(FORMATO|ROTO|OCUPADO)/.exec(error.message || ""); msg.textContent = m ? MAL[m[1].toLowerCase()] : /duplicate|unique|23505/i.test(error.message + (error.code || "")) ? MAL.ocupado : "No se pudo cambiar la dirección."; msg.style.color = "var(--bad)"; return; }
+  V.nombre = v; msg.style.color = ""; msg.textContent = PUB ? "Listo. El enlace anterior ya no funciona: compártelo de nuevo y actualiza tu QR." : "Dirección cambiada."; pintarEstado();
 }
 
 /* ---------- publicar y compartir ---------- */
@@ -654,7 +675,7 @@ async function hacerQR(u) {
     const qrcode = await cargarQR(), q = qrcode(0, "M"); q.addData(u); q.make();
     const svg = q.createSvgTag({ cellSize: 8, margin: 2, scalable: true });
     $("qr").innerHTML = svg;
-    const nombre = "vitrina-" + V.slug;
+    const nombre = "vitrina-" + (conUsuario() ? USU + "-" + V.nombre : V.slug);
     $("qr-svg").disabled = false; $("qr-png").disabled = false;
     $("qr-svg").onclick = () => bajar(new Blob([svg], { type: "image/svg+xml" }), nombre + ".svg");
     $("qr-png").onclick = () => {

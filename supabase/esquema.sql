@@ -3876,3 +3876,408 @@ begin
 end $function$;
 revoke all on function public.tablero_personas(p uuid) from public, anon, authenticated, service_role;
 grant execute on function public.tablero_personas(p uuid) to authenticated, service_role;
+
+-- ===================================================================
+-- @usuario y direcciones /<usuario>/<proyecto> (2026-12-09; Términos §6, Normas §3, Privacidad §2 y §6 de la versión 2026-12-09).
+-- Las groserías y ofensas (privado.usuarios_ofensas) son datos privados: se cargan y cambian desde Moderación → Nombres, nunca en este archivo.
+-- Todo queda apagado hasta que privado.legal_vigente() sea 2026-12-09 o posterior.
+
+-- ---------- encendido ----------
+create or replace function privado.usuarios_activos() returns boolean language sql stable security definer set search_path to '' as $$
+  select coalesce(privado.legal_vigente() >= '2026-12-09', false) $$;
+revoke all on function privado.usuarios_activos() from public, anon, authenticated;
+
+-- ---------- columnas ----------
+alter table public.espacios add column usuario text, add column usuario_cambiado_en timestamptz,
+  add column usuario_clave text generated always as (replace(usuario, '-', '')) stored;
+alter table public.espacios add constraint espacios_usuario_formato check (usuario is null or (usuario ~ '^[a-z0-9][a-z0-9-]{1,22}[a-z0-9]$' and usuario !~ '--'));
+create unique index espacios_usuario_uni on public.espacios(usuario_clave) where usuario_clave is not null;
+grant select (usuario, usuario_cambiado_en, usuario_clave) on public.espacios to authenticated;
+
+alter table public.vitrinas add column nombre text;
+update public.vitrinas set nombre = slug;
+alter table public.vitrinas alter column nombre set not null;
+alter table public.vitrinas add constraint vitrinas_nombre_formato check (nombre ~ '^[a-z0-9][a-z0-9-]{1,58}[a-z0-9]$');
+create unique index vitrinas_nombre_uni on public.vitrinas(espacio_id, nombre);
+grant select (nombre), update (nombre) on public.vitrinas to authenticated;
+
+alter table public.vitrinas_publicadas add column usuario text, add column nombre text;
+create index vitrinas_publicadas_dir on public.vitrinas_publicadas(usuario, nombre) where usuario is not null;
+grant select (usuario, nombre) on public.vitrinas_publicadas to anon, authenticated;
+
+-- ---------- tablas privadas ----------
+-- Nombres anteriores (30 días) y de cuentas borradas. Con espacio_id y redirige, sus enlaces llevan al @usuario actual de ese espacio.
+create table privado.usuarios_bloqueados(
+  usuario text primary key,
+  clave text not null,
+  espacio_id uuid references public.espacios(id) on delete set null,
+  motivo text not null check (motivo in ('cambio', 'tipeo', 'normas', 'borrado')),
+  redirige boolean not null default false,
+  desde timestamptz not null default now(),
+  hasta timestamptz not null,
+  avisado_en timestamptz
+);
+create index usuarios_bloqueados_clave on privado.usuarios_bloqueados(clave);
+create index usuarios_bloqueados_espacio on privado.usuarios_bloqueados(espacio_id);
+-- Reservados del equipo: 'correo' = solo la cuenta <usuario>@digitalmonster.cl; 'equipo' = solo el equipo con dominio digitalmonster.cl.
+-- Además, la parte antes de la @ de toda cuenta @digitalmonster.cl confirmada queda reservada sola (privado.usuario_problema).
+create table privado.usuarios_reservados(usuario text primary key, para text not null check (para in ('correo', 'equipo')));
+-- Groserías y ofensas: privadas, solo en la base. parcial = también dentro de otro nombre.
+create table privado.usuarios_ofensas(palabra text primary key, parcial boolean not null default false, creado_en timestamptz not null default now());
+alter table privado.usuarios_bloqueados enable row level security;
+alter table privado.usuarios_reservados enable row level security;
+alter table privado.usuarios_ofensas enable row level security;
+revoke all on privado.usuarios_bloqueados, privado.usuarios_reservados, privado.usuarios_ofensas from public, anon, authenticated;
+-- Filas (datos, se cargan a mano con el conector): 'digitalmonster' para el equipo y, para cada persona del equipo, la parte antes de la @ de su correo.
+
+-- ---------- reglas del nombre ----------
+-- Repetidas en docs/js/usuario.js (CARPETAS, SUPLANTA, SUPLANTA_DENTRO, ROTAS): cambiar ambos juntos.
+create or replace function privado.usuario_problema(nuevo text, e uuid, moderacion boolean default false) returns text
+language plpgsql stable security definer set search_path to '' as $$
+declare k text; leet text; esp public.espacios; correo text; r privado.usuarios_reservados;
+  carpetas text[] := array['admin','biblia','boletin','cookies','correo','cotizaciones','cotizador','css','cuenta','data','documentos','entrar','equipo','eventos',
+    'explorar','guia','img','invitacion','js','legal','normas','oportunidades','pagos','planes','privacidad','proyecto','proyectos','prueba','semillero','terminos',
+    'vitrina','vitrinas','perfil','perfiles','usuario','usuarios','ajustes','configuracion','ayuda','api','app','buscar','login','logout','registro','registrarse',
+    'salir','inicio','index','editar','nuevo','crear','assets','static','www','mail','blog','tienda','comunidad','precios','reportes','avisos','seguir','mensajes',
+    'contacto','manifest','icon','sw','sitemap','robots','favicon','cname','404','moderacion'];
+  suplanta text[] := array['forja','digitalmonster','moderacion','moderador','moderadora','moderadores','mod','mods','soporte','admin','administrador',
+    'administradora','administracion','staff','sistema','root','oficial','forjaoficial','oficialforja','equipoforja','forjaequipo','forjateam','teamforja',
+    'soporteforja','forjasoporte','ayudaforja','forjaayuda','forjastaff','staffforja','forjamod','modforja'];
+  dentro text[] := array['digitalmonster','admin','moderaci','moderador','soporte','forjaofi','oficialforja','forjastaff','equipoforja','forjaequipo','forjateam','teamforja'];
+begin
+  nuevo := lower(btrim(coalesce(nuevo, '')));
+  if nuevo !~ '^[a-z0-9][a-z0-9-]{1,22}[a-z0-9]$' or nuevo ~ '--' then return 'formato'; end if;
+  k := replace(nuevo, '-', '');
+  select * into esp from public.espacios x where x.id = e;
+  if esp.tipo = 'personal' then select lower(u.email) into correo from auth.users u where u.id = esp.creado_por; end if;
+  -- reservados del equipo: solo su dueña o dueño
+  select * into r from privado.usuarios_reservados x where replace(x.usuario, '-', '') = k;
+  if found then
+    if (r.para = 'correo' and correo = r.usuario || '@digitalmonster.cl') or (r.para = 'equipo' and esp.tipo = 'equipo' and esp.dominio = 'digitalmonster.cl') then null;
+    else return 'reservado'; end if;
+  elsif exists(select 1 from auth.users u where lower(u.email) like '%@digitalmonster.cl' and u.email_confirmed_at is not null
+               and replace(split_part(lower(u.email), '@', 1), '-', '') = k and coalesce(correo, '') <> lower(u.email)) then
+    return 'reservado';
+  elsif not (correo is not null and correo = nuevo || '@digitalmonster.cl') then
+    if k = any(carpetas) then return 'carpeta'; end if;
+    if not moderacion then
+      if k = any(suplanta) or exists(select 1 from unnest(dentro) d where position(d in k) > 0) then return 'suplanta'; end if;
+    end if;
+  end if;
+  -- groserías y ofensas (también con números en vez de letras: 0→o, 1→i, 3→e, 4→a, 5→s, 7→t)
+  leet := translate(k, '013457', 'oieast');
+  if exists(select 1 from privado.usuarios_ofensas o where o.palabra in (k, leet) or (o.parcial and (position(o.palabra in k) > 0 or position(o.palabra in leet) > 0))) then return 'ofensa'; end if;
+  if exists(select 1 from public.espacios x where x.usuario_clave = k and x.id is distinct from e) then return 'ocupado'; end if;
+  if exists(select 1 from privado.usuarios_bloqueados b where b.clave = k and b.hasta > now() and b.espacio_id is distinct from e) then return 'bloqueado'; end if;
+  return null;
+end $$;
+revoke all on function privado.usuario_problema(text, uuid, boolean) from public, anon, authenticated;
+
+-- Quien administra el espacio: en uno personal, su dueña o dueño; en un equipo, quienes tienen rol dueño.
+create or replace function privado.usuario_admin(e uuid) returns boolean language sql stable security definer set search_path to '' as $$
+  select exists(select 1 from public.miembros m where m.espacio_id = e and m.user_id = auth.uid() and m.rol = 'dueno') $$;
+revoke all on function privado.usuario_admin(uuid) from public, anon, authenticated;
+
+-- ¿Puede cambiarlo por sí mismo? Los equipos y las cuentas @digitalmonster.cl, no: solo moderación.
+create or replace function privado.usuario_fijo(e uuid) returns boolean language sql stable security definer set search_path to '' as $$
+  select x.tipo = 'equipo' or exists(select 1 from auth.users u where u.id = x.creado_por and privado.es_equipo(u.email))
+  from public.espacios x where x.id = e $$;
+revoke all on function privado.usuario_fijo(uuid) from public, anon, authenticated;
+
+create or replace function privado.avisar_espacio(e uuid, tipo text, titulo text, texto text, enlace text) returns void language sql security definer set search_path to '' as $$
+  insert into public.avisos(user_id, tipo, titulo, texto, enlace)
+  select m.user_id, tipo, titulo, texto, enlace from public.miembros m where m.espacio_id = e and m.rol = 'dueno' $$;
+revoke all on function privado.avisar_espacio(uuid, text, text, text, text) from public, anon, authenticated;
+
+-- ---------- RPCs de la cuenta ----------
+create or replace function public.usuario_disponible(nuevo text, e uuid) returns jsonb language plpgsql stable security definer set search_path to '' as $$
+begin
+  if auth.uid() is null then raise exception 'FORJA_NO_PERMITIDO'; end if;
+  if not privado.usuarios_activos() then return jsonb_build_object('ok', false, 'motivo', 'apagado'); end if;
+  if not privado.usuario_admin(e) then raise exception 'FORJA_NO_PERMITIDO'; end if;
+  return jsonb_build_object('ok', privado.usuario_problema(nuevo, e) is null, 'motivo', privado.usuario_problema(nuevo, e));
+end $$;
+
+create or replace function public.elegir_usuario(e uuid, nuevo text) returns jsonb language plpgsql security definer set search_path to '' as $$
+declare esp public.espacios; p text;
+begin
+  if not privado.usuarios_activos() then raise exception 'FORJA_USUARIO_APAGADO'; end if;
+  if not privado.usuario_admin(e) then raise exception 'FORJA_NO_PERMITIDO'; end if;
+  select * into esp from public.espacios x where x.id = e for update;
+  if esp.usuario is not null then raise exception 'FORJA_USUARIO_YA'; end if;
+  nuevo := lower(btrim(coalesce(nuevo, '')));
+  p := privado.usuario_problema(nuevo, e);
+  if p is not null then raise exception 'FORJA_USUARIO_%', upper(p); end if;
+  begin
+    update public.espacios set usuario = nuevo where id = e;
+  exception when unique_violation then raise exception 'FORJA_USUARIO_OCUPADO';
+  end;
+  delete from privado.usuarios_bloqueados b where b.clave = replace(nuevo, '-', '') and b.espacio_id = e;
+  return jsonb_build_object('usuario', nuevo);
+end $$;
+
+create or replace function public.cambiar_usuario(e uuid, nuevo text) returns jsonb language plpgsql security definer set search_path to '' as $$
+declare esp public.espacios; p text; hasta timestamptz := now() + interval '30 days';
+begin
+  if not privado.usuarios_activos() then raise exception 'FORJA_USUARIO_APAGADO'; end if;
+  if not privado.usuario_admin(e) then raise exception 'FORJA_NO_PERMITIDO'; end if;
+  if privado.usuario_fijo(e) then raise exception 'FORJA_USUARIO_FIJO'; end if;
+  select * into esp from public.espacios x where x.id = e for update;
+  if esp.usuario is null then raise exception 'FORJA_USUARIO_FALTA'; end if;
+  nuevo := lower(btrim(coalesce(nuevo, '')));
+  if nuevo = esp.usuario then raise exception 'FORJA_USUARIO_IGUAL'; end if;
+  if esp.usuario_cambiado_en > now() - interval '6 months' then raise exception 'FORJA_USUARIO_ESPERA'; end if;
+  p := privado.usuario_problema(nuevo, e);
+  if p is not null then raise exception 'FORJA_USUARIO_%', upper(p); end if;
+  delete from privado.usuarios_bloqueados b where b.clave = replace(nuevo, '-', '') and b.espacio_id = e;
+  insert into privado.usuarios_bloqueados(usuario, clave, espacio_id, motivo, redirige, hasta) values (esp.usuario, esp.usuario_clave, e, 'cambio', true, hasta)
+    on conflict (usuario) do update set clave = excluded.clave, espacio_id = excluded.espacio_id, motivo = excluded.motivo, redirige = true, desde = now(), hasta = excluded.hasta, avisado_en = null;
+  begin
+    update public.espacios set usuario = nuevo, usuario_cambiado_en = now() where id = e;
+  exception when unique_violation then raise exception 'FORJA_USUARIO_OCUPADO';
+  end;
+  perform privado.avisar_espacio(e, 'usuario', 'Tu @usuario ahora es @' || nuevo,
+    'Hasta el ' || to_char(hasta at time zone 'America/Santiago', 'DD-MM-YYYY') || ', los enlaces con @' || esp.usuario || ' llevan a @' || nuevo || ' y nadie más puede tomar ese nombre. Después queda libre. Actualiza tus QR y enlaces públicos antes de esa fecha.', 'cuenta/#usuario');
+  return jsonb_build_object('usuario', nuevo, 'anterior', esp.usuario, 'hasta', hasta);
+end $$;
+
+-- mis_espacios trae el @usuario de cada espacio, si puede cambiarlo y el nombre anterior mientras dura su bloqueo.
+create or replace function public.mis_espacios() returns jsonb language sql stable security definer set search_path to '' as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', e.id, 'nombre', e.nombre, 'tipo', e.tipo, 'rol', m.rol, 'mas', privado.es_mas(e.id),
+    'plan', privado.plan_de(e.id), 'hasta', case when privado.es_mas(e.id) then e.plan_hasta end,
+    'usuario', e.usuario, 'usuario_cambio', e.usuario_cambiado_en, 'usuario_fijo', privado.usuario_fijo(e.id),
+    'usuario_anterior', (select jsonb_build_object('usuario', b.usuario, 'hasta', b.hasta) from privado.usuarios_bloqueados b
+      where b.espacio_id = e.id and b.redirige and b.hasta > now() order by b.hasta desc limit 1),
+    'usuario_sugerido', case when e.tipo = 'personal' and e.usuario is null then (select split_part(lower(u.email), '@', 1) from auth.users u where u.id = e.creado_por and privado.es_equipo(u.email))
+      when e.tipo = 'equipo' and e.usuario is null and e.dominio = 'digitalmonster.cl' then 'digitalmonster' end) order by e.tipo desc, m.creado_en), '[]'::jsonb)
+  from public.miembros m join public.espacios e on e.id = m.espacio_id where m.user_id = auth.uid()
+$$;
+
+-- ---------- direcciones públicas ----------
+-- /<usuario>/<proyecto>: la página 404.html busca primero en vitrinas_publicadas; si no está, pregunta aquí si es un nombre anterior.
+create or replace function public.ver_direccion(usuario text, proyecto text default null) returns jsonb language plpgsql stable security definer set search_path to '' as $$
+declare esp public.espacios; b privado.usuarios_bloqueados; k text := replace(lower(coalesce(usuario, '')), '-', ''); pr text := lower(coalesce(proyecto, ''));
+begin
+  if not privado.usuarios_activos() or k = '' then return jsonb_build_object('estado', 'nada'); end if;
+  select * into esp from public.espacios x where x.usuario_clave = k;
+  if not found then
+    select * into b from privado.usuarios_bloqueados x where x.clave = k and x.redirige and x.hasta > now() and x.espacio_id is not null;
+    if found then select * into esp from public.espacios x where x.id = b.espacio_id; end if;
+    if esp.usuario is null then return jsonb_build_object('estado', 'nada'); end if;
+  end if;
+  if pr = '' then return jsonb_build_object('estado', 'perfil', 'usuario', esp.usuario); end if;
+  if exists(select 1 from public.vitrinas v join public.vitrinas_publicadas p on p.vitrina_id = v.id where v.espacio_id = esp.id and v.nombre = pr and p.visible) then
+    return jsonb_build_object('estado', 'vitrina', 'usuario', esp.usuario, 'nombre', pr);
+  end if;
+  return jsonb_build_object('estado', 'nada');
+end $$;
+grant execute on function public.ver_direccion(text, text) to anon, authenticated;
+
+-- vitrinas_publicadas lleva usuario y nombre del espacio (solo hay usuario cuando ya rige la versión que lo declara).
+create or replace function privado.t_publicada_dir() returns trigger language plpgsql security definer set search_path to '' as $$
+begin
+  select e.usuario, v.nombre into new.usuario, new.nombre from public.vitrinas v join public.espacios e on e.id = v.espacio_id where v.id = new.vitrina_id;
+  return new;
+end $$;
+create trigger publicada_dir before insert or update on public.vitrinas_publicadas for each row execute function privado.t_publicada_dir();
+
+create or replace function privado.t_espacio_usuario() returns trigger language plpgsql security definer set search_path to '' as $$
+begin
+  update public.vitrinas_publicadas p set usuario = new.usuario from public.vitrinas v where v.id = p.vitrina_id and v.espacio_id = new.id;
+  return new;
+end $$;
+create trigger espacio_usuario after update of usuario on public.espacios for each row execute function privado.t_espacio_usuario();
+
+-- Nombre de la vitrina dentro del espacio (la parte final de la dirección). Filtro suave: solo lo que rompe la dirección.
+-- ROTAS se repite en docs/js/usuario.js.
+create or replace function privado.nombre_roto(n text) returns boolean language sql immutable set search_path to '' as $$
+  select n = any(array['editar','perfil','ajustes','seguidores','siguiendo','vitrinas','proyectos','reportar','index','inicio','404']) $$;
+create or replace function privado.t_vitrina_nombre() returns trigger language plpgsql security definer set search_path to '' as $$
+declare base text; i int := 1;
+begin
+  if tg_op = 'INSERT' and new.nombre is null then
+    base := regexp_replace(new.slug, '-[a-z0-9]{4}$', '');
+    if char_length(base) < 3 or privado.nombre_roto(base) then base := new.slug; end if;
+    new.nombre := base;
+  elsif tg_op = 'UPDATE' and new.nombre is distinct from old.nombre then
+    new.nombre := lower(btrim(coalesce(new.nombre, '')));
+    if new.nombre !~ '^[a-z0-9][a-z0-9-]{1,58}[a-z0-9]$' then raise exception 'FORJA_NOMBRE_FORMATO'; end if;
+    if privado.nombre_roto(new.nombre) then raise exception 'FORJA_NOMBRE_ROTO'; end if;
+    if exists(select 1 from public.vitrinas x where x.espacio_id = new.espacio_id and x.nombre = new.nombre and x.id <> new.id) then raise exception 'FORJA_NOMBRE_OCUPADO'; end if;
+    return new;
+  end if;
+  -- nuevo o trasladado a otro espacio: si el nombre ya existe ahí, se le suma un número
+  if tg_op = 'INSERT' or new.espacio_id is distinct from old.espacio_id then
+    base := new.nombre;
+    while exists(select 1 from public.vitrinas x where x.espacio_id = new.espacio_id and x.nombre = new.nombre and x.id <> new.id) loop
+      i := i + 1; new.nombre := left(base, 56) || '-' || i;
+    end loop;
+  end if;
+  return new;
+end $$;
+create trigger vitrinas_nombre before insert or update of nombre, espacio_id on public.vitrinas for each row execute function privado.t_vitrina_nombre();
+
+create or replace function privado.t_vitrina_dir() returns trigger language plpgsql security definer set search_path to '' as $$
+begin
+  if new.nombre is distinct from old.nombre or new.espacio_id is distinct from old.espacio_id then
+    update public.vitrinas_publicadas set nombre = new.nombre where vitrina_id = new.id; -- publicada_dir completa usuario y nombre
+  end if;
+  return new;
+end $$;
+create trigger vitrinas_dir after update of nombre, espacio_id on public.vitrinas for each row execute function privado.t_vitrina_dir();
+
+-- Al borrar un espacio (cuenta borrada, también por inactividad): su @usuario queda bloqueado 30 días, sin llevar a ninguna parte.
+create or replace function privado.t_espacio_borrado() returns trigger language plpgsql security definer set search_path to '' as $$
+begin
+  update privado.usuarios_bloqueados set redirige = false, espacio_id = null where espacio_id = old.id;
+  if old.usuario is not null then
+    insert into privado.usuarios_bloqueados(usuario, clave, espacio_id, motivo, redirige, hasta) values (old.usuario, old.usuario_clave, null, 'borrado', false, now() + interval '30 days')
+      on conflict (usuario) do update set espacio_id = null, motivo = 'borrado', redirige = false, desde = now(), hasta = excluded.hasta, avisado_en = null;
+  end if;
+  return old;
+end $$;
+create trigger espacio_borrado before delete on public.espacios for each row execute function privado.t_espacio_borrado();
+
+-- ---------- vitrinas en correos, seguidas y anotadas ----------
+create or replace function privado.direccion(p public.vitrinas_publicadas) returns text language sql stable set search_path to '' as $$
+  select case when p.usuario is not null and p.nombre is not null then p.usuario || '/' || p.nombre end $$;
+
+drop function if exists public.mis_seguidas();
+create function public.mis_seguidas() returns table(slug text, titulo text, visible boolean, desde timestamptz, direccion text)
+language sql stable security definer set search_path to '' as $$
+  select v.slug, coalesce(p.titulo, v.borrador->>'titulo'), coalesce(p.visible, false), s.creado_en, case when p.visible then privado.direccion(p) end
+  from public.seguidores s join public.vitrinas v on v.id = s.vitrina_id left join public.vitrinas_publicadas p on p.vitrina_id = v.id
+  where s.user_id = auth.uid() order by s.creado_en desc
+$$;
+revoke all on function public.mis_seguidas() from public, anon;
+grant execute on function public.mis_seguidas() to authenticated;
+
+create or replace function public.mis_anotadas() returns jsonb language sql stable security definer set search_path to '' as $$
+  select coalesce(jsonb_agg(jsonb_build_object('slug', p.slug, 'direccion', privado.direccion(p), 'titulo', p.titulo, 'tier', i.tier,
+    'recompensa', (select t->>'nombre' from jsonb_array_elements(coalesce(p.datos #> '{recompensas,tiers}', '[]'::jsonb)) t where t->>'id' = i.tier limit 1), 'desde', i.creado_en) order by i.creado_en desc), '[]'::jsonb)
+  from public.recompensa_interes i join public.vitrinas_publicadas p on p.vitrina_id = i.vitrina_id where i.user_id = auth.uid()
+$$;
+
+create or replace function public.avisar_seguidores(v uuid, titulo text, texto text) returns jsonb language plpgsql security definer set search_path to '' as $$
+declare x public.vitrinas; p public.vitrinas_publicadas; n int; creado timestamptz;
+begin
+  select * into x from public.vitrinas y where y.id = v;
+  if not found or not privado.publica(x.proyecto_id) then raise exception 'FORJA_NO_PERMITIDO'; end if;
+  if x.suspendida then raise exception 'FORJA_VITRINA_SUSPENDIDA'; end if;
+  select * into p from public.vitrinas_publicadas y where y.vitrina_id = v and y.visible;
+  if not found then raise exception 'FORJA_AVISO_SIN_PUBLICAR'; end if;
+  select u.created_at into creado from auth.users u where u.id = auth.uid();
+  if creado > now() - interval '3 days' then raise exception 'FORJA_AVISO_CUENTA_NUEVA'; end if;
+  titulo := btrim(coalesce(titulo, '')); texto := btrim(coalesce(texto, ''));
+  if char_length(titulo) < 3 or char_length(titulo) > 120 or char_length(texto) < 10 or char_length(texto) > 2000 then raise exception 'FORJA_AVISO_TEXTO'; end if;
+  if exists(select 1 from privado.envios_vitrina e where e.vitrina_id = v and e.en > now() - interval '7 days') then raise exception 'FORJA_AVISO_ESPERA'; end if;
+  insert into privado.correos(user_id, tipo, datos)
+    select s.user_id, 'vitrina', jsonb_strip_nulls(jsonb_build_object('vitrina_id', v, 'slug', p.slug, 'direccion', privado.direccion(p), 'vitrina', coalesce(p.titulo, 'un proyecto'), 'titulo', titulo, 'texto', texto))
+    from public.seguidores s left join public.correo_prefs c on c.user_id = s.user_id
+    where s.vitrina_id = v and coalesce(c.vitrinas, true);
+  get diagnostics n = row_count;
+  insert into privado.envios_vitrina(vitrina_id, autor, titulo, texto, destinatarios) values (v, auth.uid(), titulo, texto, n);
+  return jsonb_build_object('destinatarios', n);
+end $$;
+
+-- acceso_proyecto trae el @usuario del espacio del proyecto (para la dirección y el QR del editor de la vitrina).
+create or replace function public.acceso_proyecto(p uuid) returns jsonb language sql stable security definer set search_path to '' as $$
+  select jsonb_build_object('acceso', privado.acceso_area(p, 'taller'), 'publica', privado.publica(p), 'rol', privado.rol_en(x.espacio_id), 'espacio', x.espacio_id,
+    'tipo', e.tipo, 'nombre', e.nombre, 'mas', privado.es_mas(x.espacio_id), 'plan', privado.plan_de(x.espacio_id), 'acceso_proyecto', x.acceso,
+    'invitado', privado.rol_en(x.espacio_id) is null, 'usuario', e.usuario,
+    'areas', jsonb_build_object('taller', privado.acceso_area(p, 'taller'), 'referentes', privado.acceso_area(p, 'referentes'), 'pizarra', privado.acceso_area(p, 'pizarra'),
+      'tablero', privado.acceso_area(p, 'tablero'),
+      'costos', privado.acceso_area(p, 'costos'), 'oportunidades', privado.acceso_area(p, 'oportunidades'), 'bitacora', privado.acceso_area(p, 'bitacora'), 'vitrina', privado.acceso_area(p, 'vitrina')))
+  from public.proyectos x join public.espacios e on e.id = x.espacio_id where x.id = p and privado.ve(p)
+$$;
+
+-- ---------- moderación ----------
+create or replace function public.mod_usuarios(q text default null) returns jsonb language plpgsql stable security definer set search_path to '' as $$
+declare k text := replace(lower(btrim(coalesce(q, ''))), '@', '');
+begin
+  if not privado.es_admin() then raise exception 'FORJA_NO_PERMITIDO'; end if;
+  return jsonb_build_object('activo', privado.usuarios_activos(),
+    'encontrados', case when char_length(k) < 2 then '[]'::jsonb else coalesce((select jsonb_agg(z) from (
+      select jsonb_build_object('espacio', e.id, 'tipo', e.tipo, 'nombre', e.nombre, 'usuario', e.usuario, 'cambio', e.usuario_cambiado_en, 'fijo', privado.usuario_fijo(e.id),
+        'vitrinas', (select count(*) from public.vitrinas v where v.espacio_id = e.id and v.publicada)) z
+      from public.espacios e left join auth.users u on u.id = e.creado_por and e.tipo = 'personal'
+      where e.usuario_clave like '%' || replace(k, '-', '') || '%' or lower(u.email) = k
+        or exists(select 1 from privado.usuarios_bloqueados b where b.espacio_id = e.id and b.clave = replace(k, '-', ''))
+      limit 20) s), '[]'::jsonb) end,
+    'bloqueados', coalesce((select jsonb_agg(jsonb_build_object('usuario', b.usuario, 'motivo', b.motivo, 'redirige', b.redirige, 'hasta', b.hasta,
+        'ahora', (select e.usuario from public.espacios e where e.id = b.espacio_id)) order by b.hasta) from privado.usuarios_bloqueados b where b.hasta > now()), '[]'::jsonb),
+    'ofensas', coalesce((select jsonb_agg(jsonb_build_object('palabra', o.palabra, 'parcial', o.parcial) order by o.palabra) from privado.usuarios_ofensas o), '[]'::jsonb));
+end $$;
+
+create or replace function public.mod_cambiar_usuario(e uuid, nuevo text, motivo text, mensaje text) returns jsonb language plpgsql security definer set search_path to '' as $$
+declare esp public.espacios; p text;
+begin
+  if not privado.es_admin() then raise exception 'FORJA_NO_PERMITIDO'; end if;
+  if not privado.usuarios_activos() then raise exception 'FORJA_USUARIO_APAGADO'; end if;
+  if motivo not in ('tipeo', 'normas') then raise exception 'FORJA_NO_PERMITIDO'; end if;
+  if coalesce(btrim(mensaje), '') = '' then raise exception 'FORJA_FALTA_MENSAJE'; end if;
+  select * into esp from public.espacios x where x.id = e for update;
+  if not found then raise exception 'FORJA_NO_ENCONTRADA'; end if;
+  nuevo := lower(btrim(coalesce(nuevo, '')));
+  if nuevo = esp.usuario then raise exception 'FORJA_USUARIO_IGUAL'; end if;
+  p := privado.usuario_problema(nuevo, e, true);
+  if p is not null then raise exception 'FORJA_USUARIO_%', upper(p); end if;
+  delete from privado.usuarios_bloqueados b where b.clave = replace(nuevo, '-', '') and b.espacio_id = e;
+  if esp.usuario is not null then
+    -- por tipeo, los enlaces del nombre anterior siguen llevando al nuevo 30 días; por las Normas, el anterior solo queda bloqueado
+    insert into privado.usuarios_bloqueados(usuario, clave, espacio_id, motivo, redirige, hasta) values (esp.usuario, esp.usuario_clave, e, motivo, motivo = 'tipeo', now() + interval '30 days')
+      on conflict (usuario) do update set clave = excluded.clave, espacio_id = excluded.espacio_id, motivo = excluded.motivo, redirige = excluded.redirige, desde = now(), hasta = excluded.hasta, avisado_en = null;
+  end if;
+  begin
+    update public.espacios set usuario = nuevo where id = e; -- no toca usuario_cambiado_en: no gasta el cambio de los seis meses
+  exception when unique_violation then raise exception 'FORJA_USUARIO_OCUPADO';
+  end;
+  perform privado.avisar_espacio(e, 'usuario', case when motivo = 'tipeo' then 'Corregimos tu @usuario: ahora es @' || nuevo else 'Cambiamos tu @usuario: ahora es @' || nuevo end,
+    btrim(mensaje) || E'\n\n' || case when esp.usuario is null then '' when motivo = 'tipeo' then 'Por 30 días, los enlaces con @' || esp.usuario || ' llevan a @' || nuevo || '. Actualiza tus QR y enlaces públicos. ' else 'Los enlaces con @' || esp.usuario || ' dejaron de funcionar: comparte los nuevos. ' end || 'Este cambio no cuenta para el plazo de seis meses.', 'cuenta/#usuario');
+  insert into privado.registro(admin, accion, detalle) values (auth.uid(), 'usuario_' || motivo, jsonb_build_object('antes', esp.usuario, 'despues', nuevo, 'mensaje', mensaje));
+  return jsonb_build_object('usuario', nuevo);
+end $$;
+
+create or replace function public.mod_ofensa(palabra text, parcial boolean default false, quitar boolean default false) returns void language plpgsql security definer set search_path to '' as $$
+declare w text := replace(lower(btrim(coalesce(palabra, ''))), '-', '');
+begin
+  if not privado.es_admin() then raise exception 'FORJA_NO_PERMITIDO'; end if;
+  if w !~ '^[a-z0-9]{2,30}$' then raise exception 'FORJA_USUARIO_FORMATO'; end if;
+  if quitar then delete from privado.usuarios_ofensas o where o.palabra = w;
+  else insert into privado.usuarios_ofensas(palabra, parcial) values (w, coalesce(parcial, false)) on conflict (palabra) do update set parcial = excluded.parcial; end if;
+  insert into privado.registro(admin, accion, detalle) values (auth.uid(), case when quitar then 'ofensa_quitar' else 'ofensa_agregar' end, '{}'::jsonb);
+end $$;
+
+-- Para mostrar /usuario/proyecto en Moderación (los expedientes llegan con el slug interno).
+create or replace function public.mod_direcciones() returns jsonb language plpgsql stable security definer set search_path to '' as $$
+begin
+  if not privado.es_admin() then raise exception 'FORJA_NO_PERMITIDO'; end if;
+  return coalesce((select jsonb_object_agg(v.slug, jsonb_build_object('usuario', e.usuario, 'nombre', v.nombre))
+    from public.vitrinas v join public.espacios e on e.id = v.espacio_id where e.usuario is not null), '{}'::jsonb);
+end $$;
+
+-- ---------- revisión diaria: aviso unos días antes de liberar y limpieza ----------
+create or replace function privado.revisar_usuarios() returns void language plpgsql security definer set search_path to '' as $$
+declare b privado.usuarios_bloqueados; ahora_u text;
+begin
+  for b in select * from privado.usuarios_bloqueados x where x.redirige and x.espacio_id is not null and x.avisado_en is null and x.hasta <= now() + interval '5 days' and x.hasta > now() loop
+    select e.usuario into ahora_u from public.espacios e where e.id = b.espacio_id;
+    perform privado.avisar_espacio(b.espacio_id, 'usuario', 'En pocos días @' || b.usuario || ' queda libre',
+      'Desde el ' || to_char(b.hasta at time zone 'America/Santiago', 'DD-MM-YYYY') || ', los enlaces y QR con @' || b.usuario || ' dejan de llevar a @' || coalesce(ahora_u, '') || ' y otra persona puede tomar ese nombre. Si aún quedan QR o enlaces con el nombre anterior, cámbialos.', 'cuenta/#usuario');
+    update privado.usuarios_bloqueados set avisado_en = now() where usuario = b.usuario;
+  end loop;
+  delete from privado.usuarios_bloqueados x where x.hasta <= now();
+end $$;
+revoke all on function privado.revisar_usuarios() from public, anon, authenticated;
+select cron.schedule('forja-usuarios', '41 10 * * *', $$select privado.revisar_usuarios()$$);
+
+-- permisos de las funciones nuevas
+revoke all on function public.usuario_disponible(text, uuid), public.elegir_usuario(uuid, text), public.cambiar_usuario(uuid, text),
+  public.mod_usuarios(text), public.mod_cambiar_usuario(uuid, text, text, text), public.mod_ofensa(text, boolean, boolean), public.mod_direcciones() from public, anon;
+grant execute on function public.usuario_disponible(text, uuid), public.elegir_usuario(uuid, text), public.cambiar_usuario(uuid, text),
+  public.mod_usuarios(text), public.mod_cambiar_usuario(uuid, text, text, text), public.mod_ofensa(text, boolean, boolean), public.mod_direcciones() to authenticated;
+revoke all on function privado.t_publicada_dir(), privado.t_espacio_usuario(), privado.t_vitrina_nombre(), privado.t_vitrina_dir(), privado.t_espacio_borrado(),
+  privado.direccion(public.vitrinas_publicadas), privado.nombre_roto(text), privado.avisar_espacio(uuid, text, text, text, text) from public, anon, authenticated;
+-- las filas publicadas ya existentes toman su nombre
+update public.vitrinas_publicadas set nombre = nombre;
+

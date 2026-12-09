@@ -69,7 +69,7 @@ body{font-size:17px;line-height:1.55}
   </main>
 </div>
 <script type="module">
-import { sb, $, esc, nav, navApp } from "../js/forja.js";
+import { sb, $, esc, nav, navApp, urlVitrina } from "../js/forja.js";
 const { data: { session: SES } } = await sb.auth.getSession();
 if (SES) navApp(null); else nav("boletin");
 
@@ -118,10 +118,10 @@ for (const o of ops || []) {
 }
 prox.sort((x, y) => x.d - y.d);
 $("c-filas").innerHTML = prox.length ? prox.slice(0, 4).map((o) => '<div class="c-fila"><span>' + esc(o.nombre) + "</span><span>" + o.q + " " + corta(o.d) + "</span></div>").join("") : "<p>Fondos, ferias y convocatorias con sus fechas de apertura, cierre y evento.</p>";
-const { data: vit } = await sb.from("vitrinas_publicadas").select("slug,titulo,lema").eq("en_explorar", true).order("publicado_en", { ascending: false }).limit(2);
+const { data: vit } = await sb.from("vitrinas_publicadas").select("slug,usuario,nombre,titulo,lema").eq("en_explorar", true).order("publicado_en", { ascending: false }).limit(2);
 if (vit && vit.length) {
   $("c-vit").hidden = false;
-  $("c-vfilas").innerHTML = vit.map((v) => '<p style="margin:0 0 8px"><a href="../vitrina/?v=' + encodeURIComponent(v.slug) + '" style="color:var(--papel-tinta);font-weight:700">' + esc(v.titulo || "Sin título") + "</a>" + (v.lema ? "<br>" + esc(v.lema) : "") + "</p>").join("");
+  $("c-vfilas").innerHTML = vit.map((v) => '<p style="margin:0 0 8px"><a href="' + esc(urlVitrina(v)) + '" style="color:var(--papel-tinta);font-weight:700">' + esc(v.titulo || "Sin título") + "</a>" + (v.lema ? "<br>" + esc(v.lema) : "") + "</p>").join("");
 }
 </script>
 </body>

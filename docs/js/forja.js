@@ -378,6 +378,8 @@ export function espacios() {
   })().catch((e) => { espaciosCache = null; throw e; });
   return espaciosCache;
 }
+// Después de elegir o cambiar el @usuario: la próxima consulta trae lo nuevo.
+export function refrescarEspacios() { espaciosCache = null; espacioCache = null; }
 export async function espacioActual() {
   const lista = await espacios();
   let elegido = null; try { elegido = localStorage.getItem("forja-espacio"); } catch (e) {}
@@ -407,6 +409,7 @@ export async function conSesion(caja, listo) {
   if (!data.session) { location.replace(u("entrar/?siguiente=" + encodeURIComponent(location.href.slice(RAIZ.length)))); return; }
   if (!(await aceptado(data.session))) { await pedirAceptacion(); }
   marcarAcceso(data.session); avisoProxima();
+  if (await usuariosActivos()) { try { await (await import("./usuario.js")).pedirUsuario(); } catch (e) { console.error(e); } }
   caja.innerHTML = "";
   try { await listo(data.session); } catch (e) { console.error(e); caja.innerHTML = '<div class="fx-empty">No se pudieron cargar tus datos. Revisa tu conexión y recarga la página.</div>'; }
 }
@@ -434,6 +437,12 @@ export function estadoLegal(fresco = false) {
   })();
   return legalP;
 }
+// @usuario y direcciones /usuario/proyecto (Términos §6): apagado hasta que rija la versión 2026-12-09 (la base revisa lo mismo).
+export const USUARIO_DESDE = "2026-12-09";
+export const usuariosActivos = () => estadoLegal().then((E) => !E.respaldo && !!E.vigente && E.vigente >= USUARIO_DESDE, () => false);
+// Dirección pública de una vitrina: /usuario/proyecto cuando su espacio ya eligió @usuario; si no, la de siempre (vitrina/?v=).
+export const rutaVitrina = (x) => (x.direccion ? x.direccion : x.usuario && x.nombre ? x.usuario + "/" + x.nombre : "vitrina/?v=" + encodeURIComponent(x.slug));
+export const urlVitrina = (x) => u(rutaVitrina(x));
 export const fechaDia = (f) => { try { return new Date(String(f).slice(0, 10) + "T12:00:00Z").toLocaleDateString("es-CL", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }); } catch (e) { return f; } };
 export const versionDe = (E, v) => (E.versiones || []).find((x) => x.version === v) || null;
 export const proximaLegal = (E) => (E.versiones || []).find((x) => x.estado === "proxima") || null;

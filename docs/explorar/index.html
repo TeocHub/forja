@@ -64,7 +64,7 @@ h1{font-family:var(--f-display);font-weight:800;font-size:clamp(36px,6.5vw,66px)
   </main>
 </div>
 <script type="module">
-import { sb, $, esc, nav, hace, debounce } from "../js/forja.js";
+import { sb, $, esc, nav, hace, debounce, urlVitrina } from "../js/forja.js";
 import { TIPOS, ESTADOS } from "../js/guias.js";
 import { ACENTO_TIPO } from "../js/vitrina.js";
 nav("explorar");
@@ -83,13 +83,13 @@ $("mas").querySelector("button").onclick = () => { pag++; buscar(true); };
 
 function ficha(x) {
   const ac = /^#[0-9a-f]{6}$/i.test(x.acento || "") ? x.acento : ACENTO_TIPO[x.tipo] || ACENTO_TIPO.otro, img = okUrl(x.portada);
-  return '<a class="ficha" href="../vitrina/?v=' + encodeURIComponent(x.slug) + '" style="--ac:' + ac + '"><div class="img' + (img ? " con" : "") + '">' + (img ? '<img src="' + esc(img) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.classList.remove(\'con\');this.remove()">' : "") + "<span>" + esc((x.titulo || "·").slice(0, 1).toUpperCase()) + "</span></div>" +
+  return '<a class="ficha" href="' + esc(urlVitrina(x)) + '" style="--ac:' + ac + '"><div class="img' + (img ? " con" : "") + '">' + (img ? '<img src="' + esc(img) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.classList.remove(\'con\');this.remove()">' : "") + "<span>" + esc((x.titulo || "·").slice(0, 1).toUpperCase()) + "</span></div>" +
     '<div class="txt"><h2>' + esc(x.titulo || "Sin título") + "</h2>" + (x.lema ? "<p>" + esc(x.lema) + "</p>" : "") +
-    '<div class="meta"><span><b>' + esc(TIPOS[x.tipo] || "Proyecto") + "</b>" + (x.estado && ESTADOS[x.estado] ? " · " + ESTADOS[x.estado] : "") + "</span><span>" + (x.firma ? esc(x.firma) : hace(x.publicado_en)) + "</span></div></div></a>";
+    '<div class="meta"><span><b>' + esc(TIPOS[x.tipo] || "Proyecto") + "</b>" + (x.estado && ESTADOS[x.estado] ? " · " + ESTADOS[x.estado] : "") + "</span><span>" + (x.usuario ? "@" + esc(x.usuario) : x.firma ? esc(x.firma) : hace(x.publicado_en)) + "</span></div></div></a>";
 }
 async function buscar(mas) {
   if (!mas) pag = 0;
-  let q = sb.from("vitrinas_publicadas").select("slug,titulo,lema,firma,tipo,formato,estado,portada,acento,publicado_en", { count: "exact" }).eq("en_explorar", true);
+  let q = sb.from("vitrinas_publicadas").select("slug,usuario,nombre,titulo,lema,firma,tipo,formato,estado,portada,acento,publicado_en", { count: "exact" }).eq("en_explorar", true);
   if (F.tipo) q = q.eq("tipo", F.tipo);
   if (F.estado) q = q.eq("estado", F.estado);
   if (F.q) q = q.textSearch("busqueda", sinTildes(F.q), { config: "spanish", type: "websearch" });

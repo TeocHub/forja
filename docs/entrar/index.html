@@ -42,7 +42,9 @@ nav("entrar");
 // Los enlaces viejos con .html (proyecto.html?p=…) se traducen a la dirección nueva.
 const VIEJAS = { "vitrina-editor": "vitrina/editar" };
 const pedido = (new URLSearchParams(location.search).get("siguiente") || "").replace(/^([a-z-]+)\.html/i, (m, n) => (VIEJAS[n] || n) + "/");
-const destino = /^[a-z-]+(\/[a-z-]+)*\/([?#][\w=&#.%-]*)?$/i.test(pedido) && !pedido.startsWith("entrar") ? u(pedido) : u("proyectos/");
+// También una vitrina en su dirección /<usuario>/<proyecto> (para «Seguir» o «Me interesa» después de entrar).
+const VITRINA = /^[a-z0-9][a-z0-9-]{1,22}[a-z0-9]\/[a-z0-9][a-z0-9-]{1,58}[a-z0-9]([?#][\w=&#.%-]*)?$/;
+const destino = (/^[a-z-]+(\/[a-z-]+)*\/([?#][\w=&#.%-]*)?$/i.test(pedido) || VITRINA.test(pedido)) && !pedido.startsWith("entrar") ? u(pedido) : u("proyectos/");
 const ir = () => location.replace(destino);
 const { data } = await sb.auth.getSession();
 if (data.session) ir();

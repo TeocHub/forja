@@ -667,6 +667,7 @@ dialog.an-d::backdrop{background:var(--velo)}
 </div>
 
 <script type="module">
+import { urlVitrina } from "../js/forja.js";
 import { sb, $, esc, toast, debounce, fecha, hace, palabras, navApp, espacio, espacios, accesoProyecto, conSesion, plan, LIMITES, tope, NOMBRE_PLAN, limite, editable, MAS_PRONTO, MAS_LINK, proximamente, activarAvisame, ayudaImagenes, probarImagen, equipo, ico, fAvance, chispa, colorDe, timbrar } from "../js/forja.js";
 import { funcion, tarjetaFuncion, pendientes } from "../js/planes.js";
 import { TIPOS, ESTADOS, tc, areaDe, SECCIONES, PLANTILLA, PLANTILLA_FORMATO, FORMATOS_DE, formatoCabe, tipoDe, sugeridas, pesoDe, ETAPAS, etapaDe, avance } from "../js/guias.js";
@@ -728,7 +729,7 @@ else conSesion($("app"), async (ses) => {
     sb.from("cotizaciones").select("id,nombre,datos,actualizado_en").eq("proyecto_id", ID).maybeSingle(),
     sb.from("proyecto_oportunidades").select("oportunidad_id,estado").eq("proyecto_id", ID),
     sb.from("pizarras").select("id,nombre,modo,datos,creado_en,coleccion_id").eq("proyecto_id", ID).order("creado_en"),
-    sb.from("vitrinas").select("id,slug,publicada,publicado_en,actualizado_en").eq("proyecto_id", ID).maybeSingle(),
+    sb.from("vitrinas").select("id,slug,nombre,publicada,publicado_en,actualizado_en").eq("proyecto_id", ID).maybeSingle(),
     sb.from("piezas").select("id,hecho_en").eq("proyecto_id", ID),
   ]);
   P = pr.data; VIT = vi.data || null;
@@ -2394,7 +2395,8 @@ async function oportunidades() {
 // La vitrina se edita en su propia página (../vitrina/editar/); aquí se ve su estado y se comparte.
 function vitrina() {
   $("panel").style.setProperty("--tc", tc(P.tipo));
-  const url = VIT ? new URL("../vitrina/?v=" + VIT.slug, location.href).href : "";
+  // Con @usuario (desde la versión 2026-12-09) la dirección es /<usuario>/<proyecto>; la base solo guarda @usuario desde entonces.
+  const url = VIT ? urlVitrina({ usuario: ACC && ACC.usuario, nombre: VIT.nombre, slug: VIT.slug }) : "";
   $("panel").innerHTML = '<section class="bloque" style="margin-top:14px"><div class="cab"><h2>Vitrina</h2>' + (VIT && VIT.publicada ? '<span class="vit-vivo">● Publicada ' + hace(VIT.publicado_en) + "</span>" : VIT ? '<span class="hint">Borrador sin publicar</span>' : "") + "</div>" +
     '<div class="vit-hero"><div><p style="margin:0 0 8px;max-width:58ch">La página pública de tu proyecto, para compartir en redes, ferias, fondos o con una editorial. Tú eliges qué mostrar: la historia, imágenes, novedades y, con Forja Más, tus pizarras para explorarlas.</p>' +
     '<p class="hint" style="margin:0 0 14px">Nada de tu Taller, tu bitácora ni tus pizarras se publica solo: la vitrina usa copias que tú revisas antes de publicar.</p>' +

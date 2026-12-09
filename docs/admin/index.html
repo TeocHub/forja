@@ -88,6 +88,9 @@
 .marca-l{display:inline-flex;align-items:center;gap:8px;min-height:40px;border:1px solid var(--line);background:var(--card);border-radius:var(--r-m);padding:0 12px;font-size:15px;font-weight:400!important;cursor:pointer;flex-direction:row!important}
 .marca-l:has(input:checked){border-color:var(--fg);background:var(--suave)}
 .marca-l input{width:18px;height:18px;accent-color:var(--fg);margin:0}
+.u-msg{font-size:13px;color:var(--bad)}
+.u-ofensas summary{list-style:none;width:max-content}
+.u-ofensas[open] summary{margin-bottom:10px}
 .marca-l small{font-family:var(--f-num);font-size:12px;color:var(--muted)}
 .vacio{border:0;background:var(--mesa);border-radius:0;padding:36px 20px;text-align:center;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:10px}
 .vacio .fx-ico{width:30px;height:30px;color:var(--muted)}
@@ -172,7 +175,7 @@ const PLANTILLA = {
 const MI = { bandera: "M5 21V4 M5 4h11l-2 4 2 4H5", sobre: "M3 6h18v12H3z M3 6l9 7 9-7", papeleta: "M6 3h12v18l-3-2-3 2-3-2-3 2z M9 8h6 M9 12h6",
   avion: "M21 3L3 10.5l7 2.5 2.5 7z M10 13l5-5", hoja: "M6 3h9l4 4v14H6z M14.5 3v4.5H19 M9 12h7 M9 16h5", reloj: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 7v5l3 2" };
 Object.assign(ICONOS, MI);
-// Las ocho pestañas: nombre, ícono y para qué sirve.
+// Las nueve pestañas: nombre, ícono y para qué sirve.
 const TABS = [
   ["reportes", "Reportes", "bandera", "Vitrinas y precios compartidos que alguien reportó. Nada se oculta solo: mira las pruebas y decide."],
   ["mensajes", "Mensajes y apelaciones", "sobre", "Lo que escriben desde Mi cuenta y las apelaciones de vitrinas suspendidas. La respuesta les llega como aviso."],
@@ -181,8 +184,13 @@ const TABS = [
   ["explorar", "En Explorar", "brujula", "Las vitrinas que hoy aparecen en Explorar."],
   ["correos", "Correos", "avion", "Avisos de herramientas listas y el boletín. Escribe a la izquierda y mira a la derecha cómo llega."],
   ["documentos", "Documentos", "hoja", "Versiones de los documentos legales y cuentas inactivas. Ninguna versión se publica sin avisarla antes a todas las cuentas."],
+  ["nombres", "Nombres", "persona", "El @usuario de cada espacio: corregir un tipeo o cambiar uno que no sigue las Normas (no gasta el cambio de los seis meses), los nombres bloqueados y la lista privada de ofensas."],
   ["registro", "Registro", "reloj", "Cada decisión queda anotada aquí."],
 ];
+// Dirección pública de cada vitrina (/usuario/proyecto) cuando su espacio ya tiene @usuario; si no, su slug.
+let DIR = {};
+const dirDe = (slug) => (DIR[slug] ? "/" + DIR[slug].usuario + "/" + DIR[slug].nombre : slug);
+const urlDe = (slug) => u(DIR[slug] ? DIR[slug].usuario + "/" + DIR[slug].nombre : "vitrina/?v=" + encodeURIComponent(slug));
 let D = null, pest = (location.hash.slice(1) && TABS.some((t) => t[0] === location.hash.slice(1))) ? location.hash.slice(1) : "reportes";
 
 conSesion($("app"), async () => {
@@ -191,9 +199,9 @@ conSesion($("app"), async () => {
   await cargar();
 });
 async function cargar() {
-  const { data, error } = await sb.rpc("mod_panel");
+  const [{ data, error }, dir] = await Promise.all([sb.rpc("mod_panel"), sb.rpc("mod_direcciones")]);
   if (error) { $("app").innerHTML = vacio("bandera", "No se pudo cargar el panel", error.message); return; }
-  D = data; pintar();
+  D = data; DIR = dir.data || {}; pintar();
 }
 const vacio = (i, t, x) => '<div class="vacio">' + ico(i, 30) + "<b>" + esc(t) + "</b>" + (x ? "<span>" + esc(x) + "</span>" : "") + "</div>";
 const num = (n) => String(n).padStart(2, "0");
@@ -204,7 +212,7 @@ function pintar() {
     '<div class="m-tabs" role="tablist" aria-orientation="vertical">' + TABS.map(([k, nombre, i]) => '<button type="button" role="tab" id="tab-' + k + '" aria-controls="lista" data-t="' + k + '" aria-selected="' + (k === pest) + '">' + ico(i, 21) + '<span class="lg">' + nombre + '</span><span class="co">' + nombre.split(" ").pop() .replace(/^apelaciones$/, "Mensajes") + "</span>" + (n[k] ? '<span class="n" aria-label="' + n[k] + ' pendientes">' + n[k] + "</span>" : "") + "</button>").join("") + "</div></aside>" +
     '<div class="m-cuerpo"><header class="m-cab"><h1>' + t[1] + '</h1><p class="lead">' + t[3] + '</p></header><div id="lista" role="tabpanel" aria-labelledby="tab-' + pest + '"></div></div></div>';
   $("app").querySelectorAll("[data-t]").forEach((b) => b.onclick = () => { pest = b.dataset.t; history.replaceState(null, "", "#" + pest); pintar(); });
-  ({ reportes, mensajes, sugerencias, suspendidas, explorar, correos, documentos, registro })[pest]();
+  ({ reportes, mensajes, sugerencias, suspendidas, explorar, correos, documentos, nombres, registro })[pest]();
 }
 const verBtn = (id, t) => '<button type="button" class="btn" data-ver="' + id + '" data-tt="' + esc(t || "") + '">' + ico("ojo", 17) + "Ver vitrina</button>";
 function enlazarVer() {
@@ -222,7 +230,7 @@ function reportes() {
   const P = D.precios || [];
   if (!D.reportes.length && !P.length) { $("lista").innerHTML = vacio("bandera", "No hay reportes pendientes", "Cuando alguien reporte una vitrina o un precio compartido, aparece aquí."); return; }
   $("lista").innerHTML = (D.reportes.length ? '<div class="mesa">' + D.reportes.map((c, i) =>
-    '<article class="caso" data-v="' + c.vitrina_id + '"><div class="caso-cab"><div><span class="ficha">Expediente N.º ' + num(i + 1) + " · " + esc(c.slug) + " · " + c.reportes.length + (c.reportes.length === 1 ? " reporte" : " reportes") + "</span><h2>" + esc(c.titulo || "Sin título") + "</h2></div>" +
+    '<article class="caso" data-v="' + c.vitrina_id + '"><div class="caso-cab"><div><span class="ficha">Expediente N.º ' + num(i + 1) + " · " + esc(dirDe(c.slug)) + " · " + c.reportes.length + (c.reportes.length === 1 ? " reporte" : " reportes") + "</span><h2>" + esc(c.titulo || "Sin título") + "</h2></div>" +
       (c.suspendida ? '<span class="timbre mal">Suspendida</span>' : c.en_explorar ? '<span class="timbre tinta">En Explorar</span>' : '<span class="timbre">Solo enlace</span>') + "</div>" +
       '<div class="papeles">' + c.reportes.map((r) => { const h = r.historial || {}, sosp = (h.mala_fe || 0) > 0 || (h.desestimados || 0) >= 3 || (r.cuenta_dias || 0) < 3;
         return '<div class="papeleta"><b>' + esc(MOTIVOS[r.motivo] || r.motivo) + "</b>" + (r.detalle ? "<p>" + esc(r.detalle) + "</p>" : "") +
@@ -365,7 +373,7 @@ function sugerencias() {
 }
 function suspendidas() {
   if (!D.suspendidas.length) { $("lista").innerHTML = vacio("pausa", "No hay vitrinas suspendidas", ""); return; }
-  $("lista").innerHTML = '<div class="mesa">' + D.suspendidas.map((s, i) => '<article class="caso" data-v="' + s.vitrina_id + '"><div class="caso-cab"><div><span class="ficha">Expediente N.º ' + num(i + 1) + " · " + esc(s.slug) + "</span><h2>" + esc(s.titulo || s.slug) + '</h2></div><span class="timbre mal">' + esc(MOTIVOS[(s.suspension || {}).motivo] || "Suspendida") + "</span></div>" +
+  $("lista").innerHTML = '<div class="mesa">' + D.suspendidas.map((s, i) => '<article class="caso" data-v="' + s.vitrina_id + '"><div class="caso-cab"><div><span class="ficha">Expediente N.º ' + num(i + 1) + " · " + esc(dirDe(s.slug)) + "</span><h2>" + esc(s.titulo || s.slug) + '</h2></div><span class="timbre mal">' + esc(MOTIVOS[(s.suspension || {}).motivo] || "Suspendida") + "</span></div>" +
     '<p class="carta nota"><b>Lo que se le dijo al dueño</b>' + esc((s.suspension || {}).mensaje || "") + "</p>" +
     '<div class="forma"><label>Mensaje al restaurar <small>Opcional.</small><textarea class="r-t" style="min-height:76px"></textarea></label><div class="acc sin">' + verBtn(s.vitrina_id, s.titulo) + '<button type="button" class="btn prim" data-rest>Restaurar</button></div></div></article>').join("") + "</div>";
   enlazarVer();
@@ -376,8 +384,8 @@ function suspendidas() {
 }
 function explorar() {
   if (!D.explorar.length) { $("lista").innerHTML = vacio("brujula", "Ninguna vitrina aparece todavía en Explorar", ""); return; }
-  $("lista").innerHTML = '<div class="papeles">' + D.explorar.map((x, i) => '<div class="papeleta" data-v="' + x.vitrina_id + '"><small>N.º ' + num(i + 1) + " · " + esc(x.slug) + " · " + hace(x.publicado_en) + "</small><b>" + esc(x.titulo || x.slug) + "</b>" +
-    '<div class="acc sin" style="margin-top:6px">' + verBtn(x.vitrina_id, x.titulo) + '<a class="btn" href="../vitrina/?v=' + esc(x.slug) + '" target="_blank" rel="noopener">Abrir ↗</a><button type="button" class="btn" data-fuera>Sacar…</button></div><div class="f"></div></div>').join("") + "</div>";
+  $("lista").innerHTML = '<div class="papeles">' + D.explorar.map((x, i) => '<div class="papeleta" data-v="' + x.vitrina_id + '"><small>N.º ' + num(i + 1) + " · " + esc(dirDe(x.slug)) + " · " + hace(x.publicado_en) + "</small><b>" + esc(x.titulo || x.slug) + "</b>" +
+    '<div class="acc sin" style="margin-top:6px">' + verBtn(x.vitrina_id, x.titulo) + '<a class="btn" href="' + esc(urlDe(x.slug)) + '" target="_blank" rel="noopener">Abrir ↗</a><button type="button" class="btn" data-fuera>Sacar…</button></div><div class="f"></div></div>').join("") + "</div>";
   enlazarVer();
   $("lista").querySelectorAll("[data-fuera]").forEach((b) => b.onclick = () => formExplorar(b.closest("[data-v]")));
 }
@@ -412,7 +420,7 @@ async function correos() {
   const hoy = new Date().toISOString().slice(0, 10), en45 = new Date(Date.now() + 45 * 864e5).toISOString().slice(0, 10), hace30 = new Date(Date.now() - 30 * 864e5).toISOString();
   const [est, int, op, vi] = await Promise.all([sb.rpc("mod_correos"), sb.rpc("mod_intereses"),
     sb.from("oportunidades").select("id,nombre,postul_inicio,postul_fin,evento_inicio,fuente").or("and(postul_fin.gte." + hoy + ",postul_fin.lte." + en45 + "),and(postul_inicio.gte." + hoy + ",postul_inicio.lte." + en45 + "),and(evento_inicio.gte." + hoy + ",evento_inicio.lte." + en45 + ")"),
-    sb.from("vitrinas_publicadas").select("slug,titulo,lema,publicado_en").eq("en_explorar", true).gte("publicado_en", hace30).order("publicado_en", { ascending: false }).limit(6)]);
+    sb.from("vitrinas_publicadas").select("slug,usuario,nombre,titulo,lema,publicado_en").eq("en_explorar", true).gte("publicado_en", hace30).order("publicado_en", { ascending: false }).limit(6)]);
   if (est.error) { $("lista").innerHTML = vacio("avion", "No se pudo cargar", est.error.message); return; }
   const E = est.data, I = int.data || [];
   const cuando = (o) => o.postul_fin && o.postul_fin >= hoy && o.postul_fin <= en45 ? "Cierra el " + fechaLarga(o.postul_fin) : o.postul_inicio && o.postul_inicio >= hoy && o.postul_inicio <= en45 ? "Abre el " + fechaLarga(o.postul_inicio) : "Evento: " + fechaLarga(o.evento_inicio);
@@ -460,7 +468,7 @@ async function correos() {
     asunto: $("b-a").value.trim(), intro: $("b-i").value.trim(), cierre: $("b-c").value.trim(),
     novedades: $("b-n").value.split(/\n\s*-{3,}\s*\n/).map((x) => x.trim()).filter(Boolean).map((x) => { const l = x.split("\n"); return { titulo: l[0].trim(), texto: l.slice(1).join("\n").trim() }; }),
     oportunidades: OPS.filter((o) => $("lista").querySelector('[data-op="' + CSS.escape(o.id) + '"]').checked).map(({ nombre, cuando, url }) => ({ nombre, cuando, url })),
-    vitrinas: VIS.filter((v) => $("lista").querySelector('[data-vi="' + CSS.escape(v.slug) + '"]').checked).map(({ slug, titulo, lema }) => ({ slug, titulo, lema })),
+    vitrinas: VIS.filter((v) => $("lista").querySelector('[data-vi="' + CSS.escape(v.slug) + '"]').checked).map(({ slug, usuario, nombre, titulo, lema }) => ({ slug, titulo, lema, ...(usuario && nombre ? { direccion: usuario + "/" + nombre } : {}) })),
   });
   const pvB = previa($("pv-b"), "Así le llega a cada persona suscrita. Mientras no escribas el asunto, se muestra el del ejemplo.");
   const verB = () => { const d = datosB(); pvB({ tipo: "boletin", datos: { ...d, asunto: d.asunto || $("b-a").placeholder } }); };
@@ -565,12 +573,65 @@ async function documentos() {
   });
 }
 /* ---------- registro: una bitácora por día ---------- */
+/* ---------- nombres: @usuario de cada espacio (Términos §6, Normas §3) ---------- */
+// Moderación corrige un tipeo (los enlaces del nombre anterior siguen llevando al nuevo 30 días) o cambia un nombre que no sigue
+// las Normas (el anterior queda bloqueado 30 días, sin llevar a ninguna parte). Ninguno gasta el cambio de los seis meses.
+// La lista de ofensas es privada: vive solo en la base (privado.usuarios_ofensas), nunca en el repositorio.
+const PLANT_U = { tipeo: "Corregimos el error de tipeo que nos pediste en tu @usuario.", normas: "Tu @usuario no sigue las Normas de la comunidad (punto 3, «@usuario, nombres y perfiles»), así que lo cambiamos. Si prefieres otro, escríbenos desde Mi cuenta." };
+const MOTIVO_U = { cambio: "lo cambió su dueño", tipeo: "corrección de tipeo", normas: "cambiado por las Normas", borrado: "cuenta borrada" };
+const MSG_U = { formato: "Formato no válido (3 a 24: minúsculas, números y guiones).", carpeta: "Es una carpeta de Forja.", reservado: "Está reservado para el equipo.", ofensa: "Está en la lista de ofensas.", ocupado: "Ya lo tiene otro espacio.", bloqueado: "Está bloqueado (30 días).", igual: "Es el mismo.", apagado: "Aún no rige la versión 2026-12-09." };
+let UQ = "";
+async function nombres() {
+  $("lista").innerHTML = vacio("persona", "Cargando…", "");
+  const { data, error } = await sb.rpc("mod_usuarios", { q: UQ || null });
+  if (error) { $("lista").innerHTML = vacio("persona", "No se pudo cargar", error.message); return; }
+  const N = data || {}, E = N.encontrados || [], B = N.bloqueados || [], O = N.ofensas || [];
+  $("lista").innerHTML = (N.activo ? "" : '<p class="carta nota"><b>Todavía apagado</b>El @usuario se enciende solo cuando rija la versión 2026-12-09 de los documentos. Mientras tanto no se puede elegir ni cambiar.</p>') +
+    '<form class="forma" id="u-f"><label>Buscar un espacio <small>Por @usuario (o parte de él), por un @usuario anterior o por el correo exacto de la cuenta.</small><input id="u-q" class="campo" value="' + esc(UQ) + '" autocomplete="off" spellcheck="false" autocapitalize="off"></label><div class="acc sin"><button class="btn prim">Buscar</button></div></form>' +
+    (UQ ? (E.length ? '<div class="mesa">' + E.map((e) => '<article class="caso" data-e="' + e.espacio + '"><div class="caso-cab"><div><span class="ficha">' + (e.tipo === "equipo" ? "Equipo «" + esc(e.nombre) + "»" : "Cuenta personal") + " · " + e.vitrinas + (e.vitrinas === 1 ? " vitrina publicada" : " vitrinas publicadas") + "</span><h2>" + (e.usuario ? "@" + esc(e.usuario) : "Sin @usuario") + "</h2></div>" +
+        (e.fijo ? '<span class="timbre">Fijo</span>' : e.cambio ? '<span class="timbre">Cambió ' + esc(hace(e.cambio)) + "</span>" : "") + "</div>" +
+        '<div class="forma"><label>@usuario nuevo<input class="campo u-n" maxlength="24" autocomplete="off" spellcheck="false" autocapitalize="off"></label>' +
+        '<label>Por qué<select class="u-m"><option value="tipeo">Error de tipeo (lo pidió por Escríbenos): el anterior lleva al nuevo 30 días</option><option value="normas">No sigue las Normas: el anterior deja de funcionar</option></select></label>' +
+        '<label>Mensaje para quien lo administra <small>Le llega como aviso, junto con lo que pasa con sus enlaces.</small><textarea class="u-t" style="min-height:76px">' + esc(PLANT_U.tipeo) + "</textarea></label>" +
+        '<div class="acc sin"><button type="button" class="btn prim" data-ucambiar>Cambiar el @usuario</button><span class="u-msg" role="alert"></span></div></div></article>').join("") + "</div>"
+      : vacio("persona", "No encontramos ese espacio", "Prueba con otra parte del @usuario o con el correo exacto.")) : "") +
+    '<h2 class="h2s">Bloqueados ahora</h2>' + (B.length ? '<div class="papeles">' + B.slice(0, 30).map((b) => '<div class="papeleta"><b>@' + esc(b.usuario) + "</b><small>" + esc(MOTIVO_U[b.motivo] || b.motivo) + (b.redirige && b.ahora ? " · lleva a @" + esc(b.ahora) : " · no lleva a ninguna parte") + " · libre el " + esc(fechaDia(String(b.hasta).slice(0, 10))) + "</small></div>").join("") + "</div>" + (B.length > 30 ? '<p class="lead">Y ' + (B.length - 30) + " más.</p>" : "") : '<p class="lead">Ningún nombre bloqueado.</p>') +
+    '<h2 class="h2s">Ofensas</h2><p class="lead">Privada: solo en la base. «Dentro de otro nombre» también bloquea cuando la palabra aparece dentro de otra (úsalo solo si no es parte de palabras comunes). Con números en vez de letras también se detecta (0→o, 1→i, 3→e, 4→a, 5→s, 7→t).</p>' +
+    '<details class="u-ofensas"><summary class="btn">Ver la lista (' + O.length + ")</summary>" +
+      '<div class="marcas">' + O.map((o) => '<button type="button" class="btn" data-uquitar="' + esc(o.palabra) + '"><span>' + esc(o.palabra) + (o.parcial ? " · dentro" : "") + "</span>" + ico("cerrar", 15) + "</button>").join("") + "</div></details>" +
+    '<form class="forma" id="u-of"><label>Sumar una palabra<input id="u-op" class="campo" maxlength="30" autocomplete="off" spellcheck="false" autocapitalize="off"></label><label class="marca-l"><input type="checkbox" id="u-oparc"> Dentro de otro nombre</label><div class="acc sin"><button class="btn">Sumar</button></div></form>';
+  $("u-f").onsubmit = (ev) => { ev.preventDefault(); UQ = $("u-q").value.trim(); nombres(); };
+  $("lista").querySelectorAll(".u-m").forEach((sel) => sel.onchange = () => { const t = sel.closest(".forma").querySelector(".u-t"); if (!t.value.trim() || Object.values(PLANT_U).includes(t.value.trim())) t.value = PLANT_U[sel.value]; });
+  $("lista").querySelectorAll("[data-ucambiar]").forEach((b) => b.onclick = async () => {
+    const c = b.closest("[data-e]"), f = c.querySelector(".forma"), m = f.querySelector(".u-msg"), nuevo = f.querySelector(".u-n").value.trim().toLowerCase();
+    if (!nuevo) { m.textContent = "Escribe el @usuario nuevo."; return; }
+    if (b.dataset.seguro !== "1") { b.dataset.seguro = "1"; b.textContent = "Toca de nuevo para cambiar a @" + nuevo; return; }
+    b.disabled = true;
+    const { error } = await sb.rpc("mod_cambiar_usuario", { e: c.dataset.e, nuevo, motivo: f.querySelector(".u-m").value, mensaje: f.querySelector(".u-t").value });
+    b.disabled = false; b.dataset.seguro = ""; b.textContent = "Cambiar el @usuario";
+    if (error) { const k = /FORJA_USUARIO_([A-Z]+)/.exec(error.message || ""); m.textContent = k ? MSG_U[k[1].toLowerCase()] || error.message : limite(error) || error.message; return; }
+    toast("Listo. Se le avisó."); UQ = nuevo; DIR = (await sb.rpc("mod_direcciones")).data || DIR; nombres();
+  });
+  $("lista").querySelectorAll("[data-uquitar]").forEach((b) => b.onclick = async () => {
+    if (b.dataset.seguro !== "1") { b.dataset.seguro = "1"; b.querySelector("span").textContent = "¿Quitar «" + b.dataset.uquitar + "»?"; return; }
+    const { error } = await sb.rpc("mod_ofensa", { palabra: b.dataset.uquitar, quitar: true });
+    if (error) { toast(error.message); return; } b.remove();
+  });
+  $("u-of").onsubmit = async (ev) => {
+    ev.preventDefault(); const w = $("u-op").value.trim(); if (!w) return;
+    const { error } = await sb.rpc("mod_ofensa", { palabra: w, parcial: $("u-oparc").checked });
+    if (error) { toast(/FORMATO/.test(error.message) ? "Solo letras y números, de 2 a 30." : error.message); return; }
+    toast("Sumada."); nombres();
+  };
+}
+
 function registro() {
-  const A = { suspender: "Suspendió", restaurar: "Restauró", reportes_desestimado: "Desestimó reportes", reportes_mala_fe: "Marcó mala fe", explorar_quitar: "Sacó de Explorar", explorar_permitir: "Permitió Explorar", responder: "Respondió un mensaje", sugerencia: "Revisó una sugerencia", anunciar_funcion: "Anunció una herramienta", boletin: "Envió el boletín", documentos_aviso: "Avisó una versión nueva de los documentos", cuenta_inactiva: "Se borró una cuenta inactiva (150 días)", inactiva_aviso: "Aviso por inactividad", inactiva_vuelve: "Una cuenta avisada volvió a entrar", inactiva_error: "No se pudo revisar una cuenta inactiva", precio_quitado: "Quitó un precio compartido", precio_cerrado: "Cerró reportes de un precio que ya no estaba", precio_desestimado: "Desestimó reportes de un precio", precio_mala_fe: "Marcó mala fe (precio)" };
+  const A = { suspender: "Suspendió", restaurar: "Restauró", reportes_desestimado: "Desestimó reportes", reportes_mala_fe: "Marcó mala fe", explorar_quitar: "Sacó de Explorar", explorar_permitir: "Permitió Explorar", responder: "Respondió un mensaje", sugerencia: "Revisó una sugerencia", anunciar_funcion: "Anunció una herramienta", boletin: "Envió el boletín", documentos_aviso: "Avisó una versión nueva de los documentos", cuenta_inactiva: "Se borró una cuenta inactiva (150 días)", inactiva_aviso: "Aviso por inactividad", inactiva_vuelve: "Una cuenta avisada volvió a entrar", inactiva_error: "No se pudo revisar una cuenta inactiva", precio_quitado: "Quitó un precio compartido", precio_cerrado: "Cerró reportes de un precio que ya no estaba", precio_desestimado: "Desestimó reportes de un precio", precio_mala_fe: "Marcó mala fe (precio)", usuario_tipeo: "Corrigió un @usuario (tipeo)", usuario_normas: "Cambió un @usuario por las Normas", ofensa_agregar: "Sumó una palabra a la lista de ofensas", ofensa_quitar: "Quitó una palabra de la lista de ofensas" };
   const extra = (r) => { const d = r.detalle || {};
     if (r.accion === "inactiva_aviso") return " · " + (d.etapa === 2 ? "segundo (120 días)" : "primero (90 días)") + (d.borra ? ", se borraría el " + esc(fechaDia(d.borra)) : "");
     if (r.accion === "inactiva_vuelve") return " · tenía el " + (d.etapa === 2 ? "segundo" : "primer") + " aviso; todo se reinició";
     if (r.accion === "inactiva_error") return " · código " + esc(d.error || "");
+    if (/^usuario_/.test(r.accion)) return " · @" + esc(d.antes || "(sin @usuario)") + " → @" + esc(d.despues || "") + (d.mensaje ? " · " + esc(d.mensaje.slice(0, 120)) : "");
     if (/^precio_/.test(r.accion)) return " · " + esc(d.proveedor || "") + (d.mensaje ? " · " + esc(d.mensaje.slice(0, 120)) : "");
     return d.mensaje || d.motivo ? " · " + esc(MOTIVOS[d.motivo] || "") + " " + esc((d.mensaje || "").slice(0, 120)) : ""; };
   if (!D.registro.length) { $("lista").innerHTML = vacio("reloj", "Aún no hay decisiones registradas", ""); return; }

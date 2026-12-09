@@ -95,8 +95,10 @@ export function armar(f, sitio = "https://forja.digitalmonster.cl") {
       texto: "Ya está en Forja: " + d.titulo + "\n\n" + d.texto + "\n\nProbarla: " + ir + "\n\nNo quiero avisos de herramientas: " + baja,
     };
   }
+  // Dirección de la vitrina: /<usuario>/<proyecto> si llega en los datos (desde la versión 2026-12-09); si no, vitrina/?v= (que lleva a la nueva).
+  const urlVt = (v) => SITIO + "/" + (v.direccion && /^[a-z0-9-]+\/[a-z0-9-]+$/.test(v.direccion) ? v.direccion : "vitrina/?v=" + encodeURIComponent(v.slug));
   if (tipo === "vitrina") {
-    const baja = enlaceBaja(f.token, "seguir", d.slug), todas = enlaceBaja(f.token, "vitrinas"), ver = SITIO + "/vitrina/?v=" + encodeURIComponent(d.slug);
+    const baja = enlaceBaja(f.token, "seguir", d.slug), todas = enlaceBaja(f.token, "vitrinas"), ver = urlVt(d);
     return {
       asunto: d.vitrina + ": " + d.titulo, baja,
       html: marco('<p style="font-size:14px;color:' + LAPIZ + ';margin:0 0 8px">Novedades de <b style="color:' + TINTA + '">' + esc(d.vitrina) + "</b>, un proyecto que sigues</p>" +
@@ -125,8 +127,8 @@ export function armar(f, sitio = "https://forja.digitalmonster.cl") {
     texto += "\nOPORTUNIDADES QUE SE VIENEN\n" + opo.map((o) => "· " + o.nombre + " — " + o.cuando + (o.url ? " " + o.url : "")).join("\n") + "\n";
   }
   if (vit.length) {
-    html += bloque("Proyectos para conocer", vit.map((v) => '<p style="margin:0 0 12px"><a href="' + SITIO + "/vitrina/?v=" + encodeURIComponent(v.slug) + '" style="color:' + TINTA + ';font-weight:bold;font-size:16px">' + esc(v.titulo) + "</a>" + (v.lema ? '<br><span style="color:' + LAPIZ + '">' + esc(v.lema) + "</span>" : "") + "</p>").join(""));
-    texto += "\nPROYECTOS PARA CONOCER\n" + vit.map((v) => "· " + v.titulo + " " + SITIO + "/vitrina/?v=" + v.slug).join("\n") + "\n";
+    html += bloque("Proyectos para conocer", vit.map((v) => '<p style="margin:0 0 12px"><a href="' + esc(urlVt(v)) + '" style="color:' + TINTA + ';font-weight:bold;font-size:16px">' + esc(v.titulo) + "</a>" + (v.lema ? '<br><span style="color:' + LAPIZ + '">' + esc(v.lema) + "</span>" : "") + "</p>").join(""));
+    texto += "\nPROYECTOS PARA CONOCER\n" + vit.map((v) => "· " + v.titulo + " " + urlVt(v)).join("\n") + "\n";
   }
   if (d.cierre) { html += '<div style="margin-top:22px">' + parrafos(d.cierre) + "</div>"; texto += "\n" + d.cierre + "\n"; }
   return {

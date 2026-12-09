@@ -206,6 +206,38 @@ body{background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:15
 .fx-legal-prox{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:0 0 14px;padding:10px 14px;border-radius:0;background:var(--warn-soft);border:0;font-size:15px}
 .fx-legal-prox span{flex:1 1 260px}
 .fx-legal-prox a{font-weight:700;color:var(--fg)}
+/* @usuario: campo para elegirlo (con «@» delante y la dirección en vivo), su bloque en Mi cuenta y la franja de los 30 días */
+.fx-u{display:flex;flex-direction:column;gap:6px}
+.fx-u-t{font-size:13px;color:var(--muted)}
+.fx-u-campo{display:flex;align-items:center;border:1px solid var(--line);border-radius:var(--r-s);background:var(--field);min-height:48px}
+.fx-u-campo:focus-within{border-color:var(--fg)}
+.fx-u-campo span{padding-left:12px;font-family:var(--f-num);font-size:17px;color:var(--muted)}
+.fx-u-campo input{flex:1;min-width:0;border:0;background:transparent;color:var(--fg);font-family:var(--f-num);font-size:17px;padding:10px 12px 10px 2px;outline:0}
+.fx-u-dir{margin:0;font-family:var(--f-num);font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.fx-u-dir b{color:var(--fg);font-weight:600}
+a.fx-u-dir{text-decoration:none}
+a.fx-u-dir:hover b{text-decoration:underline}
+.fx-u-msg{margin:0;min-height:20px;display:flex;gap:6px;align-items:flex-start;font-size:13px;color:var(--muted)}
+.fx-u-msg .fx-ico{flex:none;margin-top:1px;fill:none;stroke:currentColor;stroke-width:2}
+.fx-u-msg.ok{color:var(--good)}
+.fx-u-msg.mal{color:var(--bad)}
+.fx-u-ej{font-family:var(--f-num);font-size:13px;color:var(--fg);overflow-wrap:anywhere}
+.fx-u-nota{margin:0;font-size:13px;color:var(--muted)}
+.fx-u-nota a{color:var(--fg)}
+.fx-u-actual{display:flex;flex-direction:column;gap:2px}
+.fx-u-nombre{font-family:var(--f-display);font-weight:800;font-stretch:110%;font-size:26px;line-height:1.15;overflow-wrap:anywhere}
+.fx-u-sin{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.fx-u-sin .fx-u-c{align-self:stretch}
+.fx-u-cambiar{display:flex;flex-direction:column;gap:10px}
+.fx-u-cambiar summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
+.fx-u-cambiar[open]>*+*{margin-top:10px}
+.fx-franja-u{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0 0 14px;padding:12px 14px;background:var(--warn-soft);font-size:15px}
+.fx-franja-u>span:first-child{flex:1 1 280px}
+.fx-franja-u a{font-weight:700;color:var(--fg)}
+.fx-plazo{display:flex;align-items:center;gap:10px;font-family:var(--f-num);font-size:13px;white-space:nowrap}
+.fx-plazo i{display:block;width:96px;height:4px;background:var(--line);position:relative}
+.fx-plazo i::after{content:"";position:absolute;inset:0 auto 0 0;width:var(--p);background:var(--warn)}
+.fx-vt-de{font-family:var(--f-num);font-size:13px;color:var(--muted)}
 
 /* avisos de Forja (moderación y respuestas) */
 .fx-aviso{display:flex;gap:12px;justify-content:space-between;align-items:flex-start;background:var(--card);border:0;border-radius:0;padding:12px 14px;margin-bottom:8px}

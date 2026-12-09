@@ -163,12 +163,14 @@ function pintar() {
   $("app").innerHTML =
     (EQUIPO() ? '<header><p class="eq-k">Equipo</p><h1>' + esc(EA.nombre) + '</h1><p class="lead">' + ({ dueno: "Los proyectos del equipo. Administras quién entra y qué ve cada persona.", editor: "Los proyectos del equipo. Puedes plantar ideas y editar los que están abiertos al equipo.", lector: "Los proyectos del equipo. Por ahora puedes verlos; quien administra el equipo puede darte permiso para editar." })[EA.rol] + ' <a href="../equipo/">Personas del equipo</a></p></header>'
       : '<header><h1>Proyectos</h1><p class="lead">Todo lo que estás creando. Cada proyecto se abre en su propia página.</p></header>') +
-    '<div id="avisos"></div><div id="sendero"></div><div id="panel"></div>' +
+    '<div id="franja-u"></div><div id="avisos"></div><div id="sendero"></div><div id="panel"></div>' +
     (COMP.length ? '<section class="compartidos"><h2>Compartidos contigo</h2><p class="hint">Proyectos de otras personas en los que te invitaron. No ocupan tu cupo.</p><div class="comp-grid">' +
       COMP.map((p) => '<a class="tile e-' + p.estado + '" href="../proyecto/?p=' + p.id + '" style="--tc:' + tc(p.tipo) + ";--ec:var(--e-" + p.estado + ')"><span class="arriba">' + etiqueta(p.tipo, TIPOS[p.tipo]) + '<span class="fx-estado e-' + p.estado + '">' + esc(ESTADOS[p.estado]) + "</span></span><h3>" + esc(p.nombre) + '</h3><span class="de">De ' + esc(p.de || "otra persona") + (p.edita ? "" : " · puedes mirar") + "</span>" + (p.resumen ? '<span class="res">' + esc(p.resumen) + "</span>" : "") + '<span class="pie"><span></span><span>' + hace(p.actualizado_en) + "</span></span></a>").join("") + "</div></section>" : "");
   if (LECT.length) $("app").insertAdjacentHTML("beforeend", '<section class="compartidos"><h2>Para leer y opinar</h2><p class="hint">Rondas de prueba de otras personas a las que te invitaron. Ves solo una copia; tus respuestas las lee quien creó el proyecto.</p><div class="comp-grid">' +
     LECT.map((x) => '<a class="tile lectura" href="../prueba/?t=' + x.token + '" style="--tc:' + tc(x.tipo) + '"><span class="arriba">' + etiqueta(x.tipo, TIPOS[x.tipo] || "Proyecto") + '<span class="k">' + esc(x.titulo) + "</span></span><h3>" + esc(x.proyecto) + '</h3><span class="de">' + (Object.keys(x.respuestas || {}).length ? "Ya respondiste " + Object.keys(x.respuestas).length + (Object.keys(x.respuestas).length === 1 ? " pregunta" : " preguntas") : "Aún no respondes") + (x.cierra ? " · cierra el " + fecha(x.cierra + "T12:00:00") : "") + "</span></a>").join("") + "</div></section>");
   avisos($("avisos"));
+  // Recién cambiado el @usuario: «actualiza tus QR y enlaces» mientras el anterior sigue llevando al nuevo.
+  if (EA && EA.usuario_anterior) import("../js/usuario.js").then((m) => { $("franja-u").innerHTML = m.franjaUsuario(EA); });
   proyectos();
   if (!EQUIPO()) sendero($("sendero"), HECHO, PROYS[0] ? PROYS[0].id : null);
 }
