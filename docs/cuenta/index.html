@@ -14,13 +14,20 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mona+Sans:wdth,wght@100..125,500..900&family=Atkinson+Hyperlegible:wght@400;700&family=Geist+Mono:wght@400..700&display=swap">
 <link rel="stylesheet" href="../css/forja.css">
 <style>
-/* Layout: mi cuenta — columna de bloques: avisos, escríbenos y mensajes, reportes, documentos, tus datos (descargar y borrar) */
+/* Layout: mi cuenta — menú al costado (lado() de forja.js, arriba en tablet angosta y celular) y una parte a la vez: cuenta, avisos, perfil, equipos, escríbenos, correos, reportes, opiniones, documentos y datos */
 body{background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:15px;line-height:1.55}
-.wrap{max-width:820px;margin:0 auto;padding-block:24px 72px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1180px;margin:0 auto;padding-block:24px 72px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 :where(button,a,select,textarea,input):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 h1{font-family:var(--f-display);font-size:clamp(26px,5vw,36px);margin:0}
 .lead{margin:4px 0 0;color:var(--muted)}
-#app{display:flex;flex-direction:column;gap:18px}
+#app{display:block}
+.parte{display:flex;flex-direction:column;gap:18px}
+.parte[hidden]{display:none}
+.cab{display:flex;flex-direction:column;gap:6px}
+.cab h1{font-family:var(--f-display);font-size:36px;line-height:1.05;margin:0}
+@media (max-width:620px){.cab h1{font-size:26px}}
+.eq-u{font-family:var(--f-num);font-size:13px;color:var(--muted)}
+.atajos .acc .btn{min-height:44px}
 .blq{background:var(--card);border:0;border-radius:0;padding:18px;display:flex;flex-direction:column;gap:10px}
 .blq h2{font-family:var(--f-display);font-size:20px;margin:0}
 .blq>p{margin:0;color:var(--muted)}
@@ -56,7 +63,6 @@ details.borrar[open] summary{margin-bottom:8px}
 .sub{font-family:var(--f-display);font-size:17px;margin:8px 0 0}
 .sub2{font-family:var(--f-body);font-size:15px;font-weight:700;margin:4px 0 0}
 .esp-perfil{display:flex;flex-direction:column;gap:10px}
-.esp-perfil+.esp-perfil{border-top:1px solid var(--line);padding-top:18px;margin-top:8px}
 .seguidas{display:flex;flex-direction:column}
 .seguida{display:flex;justify-content:space-between;align-items:center;gap:10px;border-top:1px solid var(--line);padding:8px 0}
 .seguida .btn{font-size:13px;padding:5px 10px}
@@ -68,7 +74,7 @@ details.borrar[open] summary{margin-bottom:8px}
   <main id="app"><div class="fx-empty">Cargando…</div></main>
 </div>
 <script type="module">
-import { sb, $, esc, toast, hace, fecha, navApp, conSesion, plan, espacio, espacios, limite, avisos, u, fechaDocs, estadoLegal, DOCUMENTOS, NOMBRE_DOC, usuariosActivos, modoPrueba, franjaPrueba, urlVitrina } from "../js/forja.js";
+import { sb, $, esc, toast, hace, fecha, navApp, conSesion, plan, espacio, espacios, cambiarEspacio, limite, avisos, u, fechaDocs, estadoLegal, DOCUMENTOS, NOMBRE_DOC, usuariosActivos, modoPrueba, franjaPrueba, urlVitrina, lado } from "../js/forja.js";
 import { MOTIVO_PRECIO } from "../js/precios.js";
 navApp(null);
 const TIPO = { contacto: "Contacto o consulta", privacidad: "Mis datos personales", apelacion: "Apelación" };
@@ -102,34 +108,75 @@ conSesion($("app"), async (ses) => {
   const LECT = (lc.data || []).filter((x) => Object.keys(x.respuestas || {}).length || (x.comentarios || []).length);
   PREFS = pf.data || { boletin: false, funciones: true, vitrinas: true }; TIENE_PREFS = !!pf.data;
   const creada = ses.user.created_at ? fecha(ses.user.created_at) : "";
-  $("app").innerHTML =
-    '<header><h1>Mi cuenta</h1><p class="lead">Tus avisos, tus mensajes con el equipo de Forja y el control de tus datos.</p></header>' +
+  // Equipos de los que eres parte y proyectos que otras personas compartieron contigo (solo lo ves tú: el perfil público no muestra a qué equipos perteneces).
+  const TODOS = await espacios(), EQUIPOS = TODOS.filter((e) => e.tipo === "equipo"), COMP = (await sb.rpc("mis_compartidos")).data || [];
+  const ROL = { dueno: "Administras", editor: "Editas", lector: "Puedes ver" };
+  const SEC = [];
+  const sec = (k, nombre, corto, icono, lead, html, n) => SEC.push({ k, nombre, corto, ico: icono, lead, html, n });
+  sec("cuenta", "Tu cuenta", "Cuenta", "llave", "Tu correo, tu plan y cómo entras.",
     '<section class="blq"><div class="fila"><h2>' + esc(ses.user.email) + '</h2><span class="plan">' + (pl.mas ? pl.nombre + (pl.hasta ? " hasta el " + fecha(pl.hasta) : "") : "Plan gratis") + "</span></div>" +
     "<p>" + (creada ? "Cuenta creada el " + creada + ". " : "") + 'Entras con un enlace a tu correo, sin contraseña. <a href="../planes/">Ver los planes</a></p></section>' +
-    (ACT ? '<section class="blq" id="perfil"><h2>Perfil</h2><p>Tu @usuario y tu perfil público. El @usuario forma la dirección de tus vitrinas; el perfil es optativo, parte apagado y nunca muestra tu correo.</p>' + (PRUEBA ? franjaPrueba("Tu @usuario y tu perfil") : "") +
-      ESPS.map((e, i) => '<div class="esp-perfil"' + (i === 0 ? ' id="usuario"' : "") + ">" + (e.tipo === "equipo" ? '<h3 class="sub">Equipo «' + esc(e.nombre) + "»</h3>" : "") +
-        '<h4 class="sub2">@usuario</h4><div data-u="' + i + '"></div><h4 class="sub2">Perfil público</h4><div data-pf="' + i + '"></div></div>').join("") + "</section>" : "") +
-    '<section class="blq" id="b-avisos"><h2>Avisos</h2><div id="avisos"></div><p class="vacio" id="sin-avisos" hidden>No tienes avisos nuevos. Aquí te contamos si revisamos algo tuyo o respondemos un mensaje.</p></section>' +
-    '<section class="blq" id="escribenos"><h2>Escríbenos</h2><p>Para dudas, problemas, solicitudes sobre tus datos personales o para apelar una decisión. Te respondemos aquí mismo, como aviso. También puedes escribir a forja@digitalmonster.cl.</p>' +
-    '<form class="forma" id="f-msj"><label>Sobre qué<select id="m-tipo"><option value="contacto">Contacto o consulta</option><option value="privacidad">Mis datos personales (acceso, corrección, oposición, bloqueo…)</option></select></label>' +
+    '<section class="blq atajos"><h2>Ir a</h2><div class="acc">' + (ACT ? '<button type="button" class="btn" data-ir="perfil">Mi @usuario y mi perfil</button>' : "") +
+      '<button type="button" class="btn" data-ir="equipos">' + (EQUIPOS.length ? "Mis equipos" : "Equipos y proyectos compartidos") + '</button><button type="button" class="btn" data-ir="correos">Qué correos recibo</button><button type="button" class="btn" data-ir="datos">Descargar mis datos</button></div></section>');
+  sec("avisos", "Avisos", "Avisos", "campana", "Aquí te contamos si revisamos algo tuyo o respondemos un mensaje.",
+    '<section class="blq" id="b-avisos"><div id="avisos"></div><p class="vacio" id="sin-avisos" hidden>No tienes avisos nuevos.</p></section>');
+  if (ACT) sec("perfil", "Perfil", "Perfil", "persona", "Tu @usuario y tu perfil público. El @usuario forma la dirección de tus vitrinas; el perfil es optativo, parte apagado y nunca muestra tu correo.",
+    (PRUEBA ? franjaPrueba("Tu @usuario y tu perfil") : "") +
+    ESPS.map((e, i) => '<section class="blq esp-perfil" id="' + (i === 0 ? "usuario" : "pf-" + e.id) + '"><h2>' + (e.tipo === "equipo" ? "Equipo «" + esc(e.nombre) + "»" : "Tú") + "</h2>" +
+      '<h3 class="sub2">@usuario</h3><div data-u="' + i + '"></div><h3 class="sub2">Perfil público</h3><div data-pf="' + i + '"></div></section>').join(""));
+  sec("equipos", "Equipos", "Equipos", "grupo", "Los equipos de los que eres parte y los proyectos que otras personas compartieron contigo. Solo lo ves tú: tu perfil público no muestra a qué equipos perteneces.",
+    (EQUIPOS.length ? EQUIPOS.map((e) => '<section class="blq eq"><div class="fila"><h2>' + esc(e.nombre) + "</h2>" + (e.usuario && ACT ? '<span class="eq-u">@' + esc(e.usuario) + "</span>" : "") + "</div>" +
+        "<p>" + ROL[e.rol] + " · " + esc(e.plan === "estudio" ? "Forja Estudio" : e.mas ? "Forja Más" : "Plan gratis") + ". " + (e.rol === "dueno" ? "Decides quién entra, sus roles y qué se publica." : e.rol === "editor" ? "Plantas y editas los proyectos abiertos al equipo." : "Ves los proyectos abiertos al equipo.") + "</p>" +
+        '<div class="acc"><button type="button" class="btn" data-esp="' + e.id + '" data-a="proyectos/">Trabajar en el equipo</button><button type="button" class="btn" data-esp="' + e.id + '" data-a="equipo/">Personas del equipo</button>' +
+        (ACT && e.rol === "dueno" ? '<button type="button" class="btn" data-ir="perfil" data-bajar="pf-' + e.id + '">Perfil del equipo</button>' : "") + "</div></section>").join("")
+      : '<section class="blq"><h2>Sin equipos</h2><p>Todavía no eres parte de ningún equipo en Forja. Un equipo tiene sus propios proyectos, aparte de los tuyos, y cada persona administra, edita o solo mira.</p></section>') +
+    '<section class="blq"><h2>Compartidos contigo</h2>' + (COMP.length ? '<div class="seguidas">' + COMP.map((x) => '<div class="seguida"><span><a href="../proyecto/?p=' + esc(x.id) + '">' + esc(x.nombre) + "</a> <small>de " + esc(x.de || "otra persona") + " · " + (x.edita ? "editas" : "puedes ver") + "</small></span></div>").join("") + "</div>"
+      : '<p class="vacio">Nadie te ha invitado a un proyecto todavía. Cuando alguien lo haga, te llega un correo con el enlace y el proyecto aparece aquí y en Proyectos.</p>') + "</section>");
+  sec("escribenos", "Escríbenos", "Escríbenos", "pluma", "Para dudas, problemas, solicitudes sobre tus datos personales o para apelar una decisión. Te respondemos aquí mismo, como aviso. También puedes escribir a forja@digitalmonster.cl.",
+    '<section class="blq" id="escribenos"><form class="forma" id="f-msj"><label>Sobre qué<select id="m-tipo"><option value="contacto">Contacto o consulta</option><option value="privacidad">Mis datos personales (acceso, corrección, oposición, bloqueo…)</option></select></label>' +
     '<label>Mensaje<textarea id="m-texto" maxlength="3000" required placeholder="Cuéntanos qué necesitas."></textarea></label>' +
-    '<div class="acc"><button class="fx-primary" type="submit">Enviar</button><small class="vacio">Para apelar la suspensión de una vitrina, usa el botón "Apelar" en su editor.</small></div></form>' +
-    '<div id="mensajes">' + ((ms.data || []).map((m) => '<div class="msj"><div class="fila"><b>' + TIPO[m.tipo] + '</b><span class="est' + (m.respuesta ? " ok" : "") + '">' + (m.respuesta ? "Respondido" : "Esperando respuesta") + "</span></div><small>" + hace(m.creado_en) + "</small><p>" + esc(m.texto) + "</p>" +
-      (m.respuesta ? '<p class="resp"><b>Forja:</b> ' + esc(m.respuesta) + "</p>" : "") + "</div>").join("")) + "</div></section>" +
-    '<section class="blq" id="correos"><h2>Correos de Forja</h2><p>Solo te escribimos sobre lo que elijas aquí. Los correos para entrar a tu cuenta y los avisos de servicio (cambios en los documentos de Forja o una cuenta sin uso) siempre llegan.</p><div class="prefs">' +
+    '<div class="acc"><button class="fx-primary" type="submit">Enviar</button><small class="vacio">Para apelar la suspensión de una vitrina, usa el botón "Apelar" en su editor.</small></div></form></section>' +
+    ((ms.data || []).length ? '<section class="blq"><h2>Tus mensajes</h2><div id="mensajes">' + ms.data.map((m) => '<div class="msj"><div class="fila"><b>' + TIPO[m.tipo] + '</b><span class="est' + (m.respuesta ? " ok" : "") + '">' + (m.respuesta ? "Respondido" : "Esperando respuesta") + "</span></div><small>" + hace(m.creado_en) + "</small><p>" + esc(m.texto) + "</p>" +
+      (m.respuesta ? '<p class="resp"><b>Forja:</b> ' + esc(m.respuesta) + "</p>" : "") + "</div>").join("") + "</div></section>" : ""));
+  sec("correos", "Correos de Forja", "Correos", "sobre", "Solo te escribimos sobre lo que elijas aquí. Los correos para entrar a tu cuenta y los avisos de servicio (cambios en los documentos de Forja o una cuenta sin uso) siempre llegan.",
+    '<section class="blq" id="correos"><div class="prefs">' +
       [["boletin", "Boletín de Forja", "Una vez al mes, como mucho: herramientas nuevas, oportunidades que abren o cierran pronto y proyectos de la comunidad."],
        ["funciones", "Herramientas que pediste", "Un aviso cuando esté lista una herramienta en la que tocaste «Avísame»."],
        ["vitrinas", "Proyectos que sigues", "Las novedades que envían los proyectos que sigues (cada uno puede escribir como mucho una vez por semana)."]]
-        .map(([k, t, d]) => '<label class="pref"><input type="checkbox" data-pref="' + k + '"' + (PREFS[k] ? " checked" : "") + "><span><b>" + t + "</b><small>" + d + "</small></span></label>").join("") + "</div>" +
-      '<h3 class="sub">Proyectos que sigues</h3>' + ((sg.data || []).length ? '<div class="seguidas">' + sg.data.map((x) => '<div class="seguida">' + (x.visible ? '<a href="' + esc(urlVitrina(x)) + '">' + esc(x.titulo || x.slug) + "</a>" : "<span>" + esc(x.titulo || x.slug) + " <small>(no publicada)</small></span>") + '<button type="button" class="btn" data-dejar="' + esc(x.slug) + '">Dejar de seguir</button></div>').join("") + "</div>" : '<p class="vacio">Aún no sigues ningún proyecto. En cada vitrina que tenga el botón, puedes seguirla para recibir sus novedades.</p>') + "</section>" +
-    '<section class="blq"><h2>Mis reportes</h2>' + (REPS.length ? (REPS.map((r) => { const e = EST_REP[r.estado] || [r.estado, ""]; return '<div class="msj"><div class="fila"><b>' + esc(r.m || r.motivo) + '</b><span class="est ' + e[1] + '">' + e[0] + "</span></div><small>" + esc(r.que) + " · enviado " + hace(r.creado_en) + "</small></div>"; }).join("")) : '<p class="vacio">No has reportado nada. Si ves algo que rompe las <a href="../normas/">normas</a>, usa "Reportar esta vitrina" o "Reportar este perfil" al final de esa página, o "Reportar" en un precio de la comunidad.</p>') + "</section>" +
-    '<section class="blq"><h2>Documentos que aceptaste</h2><div class="docs">' + DOCUMENTOS.map((d) => { const a = (ac.data || []).find((x) => x.documento === d); return '<a href="../' + d + '/"><b>' + NOMBRE_DOC[d] + "</b><small>" + (a ? "Versión del " + fechaDocs(EL, a.version) + (a.aceptado_en ? ", aceptada el " + fecha(a.aceptado_en) : "") : "Sin aceptar") + "</small></a>"; }).join("") + "</div></section>" +
-    (LECT.length ? '<section class="blq" id="lecturas"><h2>Lo que opinaste como lector beta</h2><p>Tus respuestas y comentarios en rondas de otras personas. Quien maneja cada ronda los ve con el nombre que te dio, nunca tu correo. Puedes borrarlos cuando quieras, también si ya te quitaron de la ronda.</p>' +
-      LECT.map((x) => '<div class="seguida"><span><b>' + esc(x.proyecto) + "</b> · " + esc(x.titulo) + " <small>(" + ((n) => n + (n === 1 ? " opinión" : " opiniones"))(Object.keys(x.respuestas || {}).length + (x.comentarios || []).length) + (x.quitado ? " · ya no estás en la ronda" : x.abierta ? " · abierta" : " · cerrada") + ")</small></span>" +
-        (x.abierta ? '<a class="btn" href="../prueba/?t=' + encodeURIComponent(x.token) + '">Abrir</a>' : "") + '<button type="button" class="btn" data-borrar-lect="' + esc(x.token) + '">Borrar lo que respondí</button></div>').join("") + "</section>" : "") +
-    '<section class="blq" id="datos"><h2>Tus datos</h2><p>Todo lo que guardaste en Forja en un archivo JSON: tu @usuario y tu perfil público, proyectos, escritura, referentes y obras analizadas, pizarras, bitácora, ideas del Semillero, rondas de lectores beta (las tuyas y lo que respondiste en otras), cotizaciones, vitrinas, sugerencias, mensajes y reportes. Para tus proyectos, la <b>biblia</b> de cada uno es una copia más legible.</p><div class="acc"><button class="btn" type="button" id="descargar">Descargar mis datos</button></div></section>' +
-    '<section class="blq zona"><h2>Borrar mi cuenta</h2><p>Se borran de inmediato tu correo, tu perfil público, tus proyectos (con sus ideas del Semillero, rondas de lectores beta y todo lo demás), vitrinas publicadas, cotizaciones, precios compartidos, lo que respondiste como lector beta, mensajes, sugerencias, reportes y avisos. No se puede deshacer. Tu @usuario queda bloqueado 30 días y después otra persona lo puede tomar. Si tienes proyectos importantes, descarga tus datos antes.</p>' +
-    '<details class="borrar"><summary>Quiero borrar mi cuenta</summary><form class="forma" id="f-borrar"><label>Escribe BORRAR para confirmar<input id="b-conf" autocomplete="off" spellcheck="false"></label><div class="acc"><button class="btn peligro lleno" type="submit" id="b-si" disabled>Borrar mi cuenta para siempre</button></div></form></details></section>';
+        .map(([k, t, d]) => '<label class="pref"><input type="checkbox" data-pref="' + k + '"' + (PREFS[k] ? " checked" : "") + "><span><b>" + t + "</b><small>" + d + "</small></span></label>").join("") + "</div></section>" +
+    '<section class="blq"><h2>Proyectos que sigues</h2>' + ((sg.data || []).length ? '<div class="seguidas">' + sg.data.map((x) => '<div class="seguida">' + (x.visible ? '<a href="' + esc(urlVitrina(x)) + '">' + esc(x.titulo || x.slug) + "</a>" : "<span>" + esc(x.titulo || x.slug) + " <small>(no publicada)</small></span>") + '<button type="button" class="btn" data-dejar="' + esc(x.slug) + '">Dejar de seguir</button></div>').join("") + "</div>" : '<p class="vacio">Aún no sigues ningún proyecto. En cada vitrina que tenga el botón, puedes seguirla para recibir sus novedades.</p>') + "</section>");
+  sec("reportes", "Mis reportes", "Reportes", "bandera", "Lo que reportaste y qué decidimos. Quien publicó nunca sabe quién lo reportó.",
+    '<section class="blq">' + (REPS.length ? (REPS.map((r) => { const e = EST_REP[r.estado] || [r.estado, ""]; return '<div class="msj"><div class="fila"><b>' + esc(r.m || r.motivo) + '</b><span class="est ' + e[1] + '">' + e[0] + "</span></div><small>" + esc(r.que) + " · enviado " + hace(r.creado_en) + "</small></div>"; }).join("")) : '<p class="vacio">No has reportado nada. Si ves algo que rompe las <a href="../normas/">normas</a>, usa «Reportar esta vitrina»' + (ACT ? " o «Reportar este perfil»" : "") + ' al final de esa página, o «Reportar» en un precio de la comunidad.</p>') + "</section>");
+  if (LECT.length) sec("lecturas", "Lo que opinaste como lector beta", "Opiniones", "ojo", "Tus respuestas y comentarios en rondas de otras personas. Quien maneja cada ronda los ve con el nombre que te dio, nunca tu correo. Puedes borrarlos cuando quieras, también si ya te quitaron de la ronda.",
+    '<section class="blq" id="lecturas">' + LECT.map((x) => '<div class="seguida"><span><b>' + esc(x.proyecto) + "</b> · " + esc(x.titulo) + " <small>(" + ((n) => n + (n === 1 ? " opinión" : " opiniones"))(Object.keys(x.respuestas || {}).length + (x.comentarios || []).length) + (x.quitado ? " · ya no estás en la ronda" : x.abierta ? " · abierta" : " · cerrada") + ")</small></span>" +
+      (x.abierta ? '<a class="btn" href="../prueba/?t=' + encodeURIComponent(x.token) + '">Abrir</a>' : "") + '<button type="button" class="btn" data-borrar-lect="' + esc(x.token) + '">Borrar lo que respondí</button></div>').join("") + "</section>");
+  sec("documentos", "Documentos que aceptaste", "Documentos", "hoja", "Los documentos de Forja y la versión que aceptaste de cada uno.",
+    '<section class="blq"><div class="docs">' + DOCUMENTOS.map((d) => { const a = (ac.data || []).find((x) => x.documento === d); return '<a href="../' + d + '/"><b>' + NOMBRE_DOC[d] + "</b><small>" + (a ? "Versión del " + fechaDocs(EL, a.version) + (a.aceptado_en ? ", aceptada el " + fecha(a.aceptado_en) : "") : "Sin aceptar") + "</small></a>"; }).join("") + "</div></section>");
+  sec("datos", "Tus datos", "Datos", "archivado", "Descarga todo lo que guardaste o borra tu cuenta.",
+    '<section class="blq" id="datos"><h2>Descargar mis datos</h2><p>Todo lo que guardaste en Forja en un archivo JSON: ' + (ACT ? "tu @usuario y tu perfil público, " : "") + 'proyectos, escritura, referentes y obras analizadas, pizarras, bitácora, ideas del Semillero, rondas de lectores beta (las tuyas y lo que respondiste en otras), cotizaciones, vitrinas, sugerencias, mensajes y reportes. Para tus proyectos, la <b>biblia</b> de cada uno es una copia más legible.</p><div class="acc"><button class="btn" type="button" id="descargar">Descargar mis datos</button></div></section>' +
+    '<section class="blq zona"><h2>Borrar mi cuenta</h2><p>Se borran de inmediato tu correo, ' + (ACT ? "tu perfil público, " : "") + 'tus proyectos (con sus ideas del Semillero, rondas de lectores beta y todo lo demás), vitrinas publicadas, cotizaciones, precios compartidos, lo que respondiste como lector beta, mensajes, sugerencias, reportes y avisos. No se puede deshacer. ' + (ACT ? "Tu @usuario queda bloqueado 30 días y después otra persona lo puede tomar. " : "") + 'Si tienes proyectos importantes, descarga tus datos antes.</p>' +
+    '<details class="borrar"><summary>Quiero borrar mi cuenta</summary><form class="forma" id="f-borrar"><label>Escribe BORRAR para confirmar<input id="b-conf" autocomplete="off" spellcheck="false"></label><div class="acc"><button class="btn peligro lleno" type="submit" id="b-si" disabled>Borrar mi cuenta para siempre</button></div></form></details></section>');
+  // Las direcciones de siempre (cuenta/#usuario, #escribenos, #datos…) abren su parte.
+  const ALIAS = { usuario: "perfil", "b-avisos": "avisos" };
+  const desdeHash = () => { const h = location.hash.slice(1); const k = ALIAS[h] || h; return SEC.some((x) => x.k === k) ? k : null; };
+  let ACTUAL = desdeHash() || "cuenta";
+  $("app").innerHTML = '<div class="fx-panel">' + lado(SEC, ACTUAL, { titulo: "Mi cuenta", sub: ses.user.email, etiqueta: "Partes de Mi cuenta" }) +
+    '<div class="fx-panel-c">' + SEC.map((x) => '<div class="parte" id="p-' + x.k + '" role="tabpanel" aria-labelledby="lado-' + x.k + '"' + (x.k === ACTUAL ? "" : " hidden") + '><header class="cab"><h1>' + esc(x.nombre) + '</h1><p class="lead">' + x.lead + "</p></header>" + x.html + "</div>").join("") + "</div></div>";
+  const mostrar = (k, { arriba = true } = {}) => {
+    if (!SEC.some((x) => x.k === k)) return;
+    ACTUAL = k;
+    $("app").querySelectorAll("[data-lado]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.lado === k)));
+    $("app").querySelectorAll(".parte").forEach((p) => { p.hidden = p.id !== "p-" + k; });
+    centrar(k);
+    if (arriba) window.scrollTo({ top: 0 });
+  };
+  // En tablet angosta y celular el menú va arriba y se desliza: deja a la vista la parte elegida.
+  const centrar = (k) => { const b = $("lado-" + k), f = b && b.closest(".fx-lado"); if (f && f.scrollWidth > f.clientWidth) f.scrollLeft = b.offsetLeft - (f.clientWidth - b.offsetWidth) / 2; };
+  centrar(ACTUAL);
+  $("app").querySelectorAll("[data-lado]").forEach((b) => b.onclick = () => { history.replaceState(null, "", "#" + b.dataset.lado); mostrar(b.dataset.lado); });
+  $("app").querySelectorAll("[data-ir]").forEach((b) => b.onclick = () => { history.replaceState(null, "", "#" + b.dataset.ir); mostrar(b.dataset.ir); const d = b.dataset.bajar && $(b.dataset.bajar); if (d) d.scrollIntoView(); });
+  $("app").querySelectorAll("[data-esp]").forEach((b) => b.onclick = () => cambiarEspacio(b.dataset.esp, b.dataset.a));
+  addEventListener("hashchange", () => { const k = desdeHash(); if (k) mostrar(k); });
   if (ACT) {
     const [{ bloqueUsuario }, { bloquePerfil }] = await Promise.all([import("../js/usuario.js"), import("../js/perfil.js")]);
     ESPS.forEach((e, i) => {
@@ -139,9 +186,7 @@ conSesion($("app"), async (ses) => {
   }
   const n = await avisos($("avisos"));
   $("sin-avisos").hidden = n > 0;
-  if (location.hash === "#escribenos") $("escribenos").scrollIntoView();
-  else if ((location.hash === "#usuario" || location.hash === "#perfil") && $("perfil")) $("perfil").scrollIntoView();
-  else if (location.hash === "#datos") $("datos").scrollIntoView();
+  if (n) { const b = $("lado-avisos"); if (b && !b.querySelector(".n")) b.insertAdjacentHTML("beforeend", '<span class="n" aria-label="' + n + ' sin leer">' + n + "</span>"); }
 
   $("f-msj").onsubmit = async (e) => {
     e.preventDefault();

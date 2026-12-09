@@ -45,6 +45,9 @@ export const ICONOS = {
   pausa: "M9 6v12 M15 6v12", tablero: "M3.5 4h5v9h-5z M9.5 4h5v15h-5z M15.5 4h5v6h-5z", listo: "M5 12.5l4.5 4.5L19 7.5", archivado: "M4 5h16v4H4z M5.5 9v10h13V9 M10 13h4",
   cerrar: "M6.5 6.5l11 11 M17.5 6.5l-11 11", nota: "M9 17.5V5.5l10-2v12 M9 17.5a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0z M19 15.5a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0z",
   play: "M8 5.5v13l10.5-6.5z", atras: "M20 12H5 M11 6l-6 6 6 6", alerta: "M12 3.5 21.5 20h-19z M12 10v4.5 M12 17.2v.1",
+  campana: "M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z M10 20.5h4", sobre: "M3 6h18v12H3z M3 6l9 7 9-7", bandera: "M5 21V4 M5 4h11l-2 4 2 4H5",
+  hoja: "M6 3h9l4 4v14H6z M14.5 3v4.5H19 M9 12h7 M9 16h5", llave: "M8.5 15a4.5 4.5 0 1 1 0-9a4.5 4.5 0 0 1 0 9z M11.7 13.7 20 22 M16.5 18.5l2-2 M14.5 16.5l2-2",
+  grupo: "M9 4.5a3 3 0 1 0 0 6a3 3 0 1 0 0-6z M2.5 19.5c.6-3.6 3-5.5 6.5-5.5s5.9 1.9 6.5 5.5 M16 5a2.6 2.6 0 0 1 0 5.2 M17.5 14.2c2.3.5 3.6 2.3 4 5.3",
 };
 // Ícono de cada parte del proyecto y de cada herramienta (la mesa de boletos y la guía).
 export const ICONO_DE = { ruta: "regla", idea: "chispa", crear: "martillo", probar: "lupa", mostrar: "vitrina",
@@ -80,6 +83,14 @@ export const boleto = (n, k, nombre) => '<span class="fx-boleto">' + ico(k, 16) 
 // Tira de boletos: varios boletos pegados, separados por su corte (planes). Cada tramo: {cuerpo (HTML ya escapado), pronto}.
 // Un tramo `pronto` va en gris, como un boleto que todavía no se puede usar. Es una sola pieza, no una grilla de tarjetas.
 export const tira = (tramos) => '<div class="fx-tira">' + tramos.map((t, i) => '<div class="fx-tira-t' + (t.pronto ? " pronto" : "") + '"><span class="fx-tira-n" aria-hidden="true">N.º ' + String(i + 1).padStart(2, "0") + "</span>" + t.cuerpo + "</div>").join("") + "</div>";
+
+/* --- menú al costado: las partes de una página de ajustes (Mi cuenta; mismo dibujo que Moderación). Arriba y deslizable en tablet angosta y celular. --- */
+// tabs = [{k, nombre, corto, ico, n}] (n = algo pendiente, opcional). Cada botón lleva data-lado = k; la página decide qué mostrar.
+export function lado(tabs, actual, { titulo = "", sub = "", etiqueta = "Partes de esta página" } = {}) {
+  return '<aside class="fx-lado" aria-label="' + esc(etiqueta) + '">' + (titulo ? '<div class="fx-lado-t">' + (sub ? "<small>" + esc(sub) + "</small>" : "") + "<b>" + esc(titulo) + "</b></div>" : "") +
+    '<div class="fx-lado-b" role="tablist" aria-orientation="vertical">' + tabs.map((t) => '<button type="button" role="tab" id="lado-' + esc(t.k) + '" data-lado="' + esc(t.k) + '" aria-selected="' + (t.k === actual) + '">' +
+      ico(t.ico, 21) + '<span class="lg">' + esc(t.nombre) + '</span><span class="co">' + esc(t.corto || t.nombre) + "</span>" + (t.n ? '<span class="n" aria-label="' + t.n + ' pendientes">' + t.n + "</span>" : "") + "</button>").join("") + "</div></aside>";
+}
 
 /* --- regla de fechas: una línea delgada desde hoy, con marcas por semana y por mes y un punto por fecha (portada y Oportunidades) --- */
 // Mide lo mismo con 4 o con 40 fechas. k: curso (en curso, musgo), cierra (ladrillo), abre (ocre), evento (grafito).

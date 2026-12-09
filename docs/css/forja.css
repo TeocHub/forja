@@ -395,3 +395,28 @@ a.fx-hito:hover,button.fx-hito:hover{background-color:var(--suave)}
 .fx-cierre p{margin:0 0 22px;color:var(--muted);max-width:60ch}
 @media (max-width:700px){.fx-cierre{grid-template-columns:minmax(0,1fr)}.fx-cierre .fx-f{width:140px;height:140px}}
 @media (max-width:620px){.fx-cierre h2{font-size:26px}}
+
+/* --- menú al costado (lado() en forja.js): Mi cuenta; arriba y deslizable en tablet angosta y celular --- */
+.fx-panel{display:grid;grid-template-columns:232px minmax(0,1fr);gap:28px;align-items:start}
+.fx-panel-c{display:flex;flex-direction:column;gap:18px;min-width:0}
+.fx-lado{position:sticky;top:12px;display:flex;flex-direction:column;gap:14px;padding:18px 0;background:var(--mesa)}
+.fx-lado-t{padding:0 18px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.fx-lado-t small{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fx-lado-t b{font-family:var(--f-display);font-weight:800;font-stretch:var(--ancho);font-size:20px;line-height:1.05}
+.fx-lado-b{display:flex;flex-direction:column;gap:4px}
+.fx-lado-b button{min-height:50px;margin-left:12px;margin-right:-1px;padding:0 14px;border:1px solid transparent;border-right:0;border-radius:var(--r-m) 0 0 var(--r-m);background:transparent;color:var(--fg);display:flex;align-items:center;gap:10px;font:700 15px var(--f-body);text-align:left;cursor:pointer}
+.fx-lado-b .fx-ico{color:var(--muted);flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.fx-lado-b button:hover{background:color-mix(in srgb,var(--card) 55%,transparent)}
+.fx-lado-b button[aria-selected=true]{background:var(--bg);border-color:var(--line)}
+.fx-lado-b button[aria-selected=true] .fx-ico{color:var(--fg)}
+.fx-lado-b .co{display:none}
+.fx-lado-b .n{margin-left:auto;min-width:24px;height:22px;padding:0 7px;border-radius:var(--r-s);display:grid;place-items:center;font:700 12px var(--f-num);background:var(--btn);color:var(--btn-tx)}
+@media (max-width:960px){
+  .fx-panel{grid-template-columns:minmax(0,1fr);gap:16px}
+  .fx-lado{top:0;z-index:6;flex-direction:row;align-items:center;padding:6px;overflow-x:auto;scrollbar-width:none;background:color-mix(in srgb,var(--mesa) 94%,transparent);backdrop-filter:blur(8px)}
+  .fx-lado::-webkit-scrollbar{display:none}
+  .fx-lado-t{display:none}
+  .fx-lado-b{flex-direction:row;gap:4px}
+  .fx-lado-b button{margin:0;border:1px solid transparent;border-radius:var(--r-m);white-space:nowrap;min-height:46px;padding:0 12px}
+}
+@media (max-width:560px){.fx-lado-b .lg{display:none}.fx-lado-b .co{display:inline}.fx-lado-b button{flex-direction:column;justify-content:center;gap:2px;font-size:12px;min-width:72px;padding:4px 6px;position:relative}.fx-lado-b .n{position:absolute;top:3px;right:6px;height:18px;min-width:18px;padding:0 4px}}
