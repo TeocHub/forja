@@ -82,8 +82,7 @@ export const etiqueta = (tipo, nombre) => '<span class="fx-etq" style="--tc:var(
 export const boleto = (n, k, nombre) => '<span class="fx-boleto">' + ico(k, 16) + "N.º " + String(n).padStart(2, "0") + " · " + esc(nombre) + "</span>";
 // Tira de boletos: varios boletos pegados, separados por su corte (planes). Cada tramo: {cuerpo (HTML ya escapado), pronto}.
 // Un tramo `pronto` va en gris, como un boleto que todavía no se puede usar. Es una sola pieza, no una grilla de tarjetas.
-// { rollo: true }: un rollo de boletos del mismo ancho que se desliza de lado; mide lo mismo con 2 o con 60 tramos (lo usa «En lo que he colaborado»).
-export const tira = (tramos, { rollo = false } = {}) => '<div class="fx-tira' + (rollo ? " rollo" : "") + '">' + tramos.map((t, i) => '<div class="fx-tira-t' + (t.pronto ? " pronto" : "") + '"><span class="fx-tira-n" aria-hidden="true">N.º ' + String(i + 1).padStart(2, "0") + "</span>" + t.cuerpo + "</div>").join("") + "</div>";
+export const tira = (tramos) => '<div class="fx-tira">' + tramos.map((t, i) => '<div class="fx-tira-t' + (t.pronto ? " pronto" : "") + '"><span class="fx-tira-n" aria-hidden="true">N.º ' + String(i + 1).padStart(2, "0") + "</span>" + t.cuerpo + "</div>").join("") + "</div>";
 
 /* --- menú al costado: las partes de una página de ajustes (Mi cuenta; mismo dibujo que Moderación). Arriba y deslizable en tablet angosta y celular. --- */
 // tabs = [{k, nombre, corto, ico, n}] (n = algo pendiente, opcional). Cada botón lleva data-lado = k; la página decide qué mostrar.

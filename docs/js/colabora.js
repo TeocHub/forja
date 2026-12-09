@@ -5,9 +5,8 @@
 //   bloqueColabora(cont)              Mi cuenta → Perfil: tus proyectos posibles, con su estado (pedida, aceptada, quitada)
 //   panelColabora(cont, p, {alCambiar}) quien administra: aceptar o quitar
 //   pendientesColabora(p)            cuántas esperan respuesta (para el botón Personas y el editor de la vitrina)
-//   rolloColabora(lista)             la parte «En lo que he colaborado» de la página del perfil
-import { sb, u, esc, toast, ico, etiqueta, tira, timbrar, urlVitrina, colaboracionesActivas, hace } from "./forja.js";
-import { TIPOS } from "./guias.js";
+//   (la página del perfil los muestra en su estante: estante() de perfil.js)
+import { sb, esc, toast, timbrar, urlVitrina, colaboracionesActivas, hace } from "./forja.js";
 
 export const MAX_APORTE = 60;
 const MENSAJE = {
@@ -51,23 +50,6 @@ const CSS = `/* Layout: «En lo que he colaborado» — en Mi cuenta, un boleto 
 .cb-por{margin:0;font-size:13px;color:var(--muted);white-space:pre-line}
 .cb-msg{font:inherit;font-size:17px;color:var(--fg);background:var(--field);border:1px solid var(--line);border-radius:var(--r-s);padding:9px 11px;min-height:44px;width:100%}
 @media (max-width:520px){.cb-boleto{grid-template-columns:minmax(0,1fr)}.cb-boleto .fx-estado{justify-self:start;grid-row:2}}
-/* la parte del perfil público */
-.pf-colab{padding:48px 0 8px}
-.pf-colab h2{font-family:var(--f-display);font-size:26px;margin:0 0 6px}
-.pf-colab>p{margin:0 0 18px;color:var(--muted)}
-.pf-colab .fx-tira-t{position:relative;padding:0 0 18px;gap:10px}
-.pf-colab .fx-tira-t>*:not(.pf-port){margin-left:18px;margin-right:18px}
-.pf-colab .pf-port{order:-1;aspect-ratio:16/8;padding:12px}
-.pf-colab .pf-port span{font-size:36px}
-.pf-colab .fx-tira-n{margin-top:2px}
-.pf-colab h3{font-family:var(--f-display);font-weight:800;font-size:20px;line-height:1.15;margin:0;overflow-wrap:anywhere}
-.pf-colab h3 a{color:var(--fg);text-decoration:none}
-.pf-colab h3 a::after{content:"";position:absolute;inset:0}
-.pf-colab .fx-tira-t:hover h3 a{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
-.pf-colab .pf-de{position:relative;z-index:1;align-self:flex-start;font-family:var(--f-num);font-size:13px;color:var(--muted)}
-.pf-colab .pf-de a{color:var(--muted)}
-.pf-colab .pf-aporte{margin:0 18px;font-size:17px;color:var(--fg);overflow-wrap:anywhere}
-.pf-colab .fx-etq{align-self:flex-start;margin-top:auto}
 `;
 const estilos = () => { if (!document.getElementById("cb-css")) document.head.insertAdjacentHTML("beforeend", '<style id="cb-css">' + CSS + "</style>"); };
 
@@ -177,20 +159,4 @@ export async function panelColabora(cont, p, { alCambiar = () => {} } = {}) {
   };
   pintar();
   return L.filter((x) => x.estado === "pedida").length;
-}
-
-/* ---------- la parte del perfil público ---------- */
-export function rolloColabora(lista, { portada, quien } = {}) {
-  estilos();
-  if (!lista || !lista.length) return "";
-  return '<section class="pf-colab" aria-labelledby="pf-colab-t"><span class="fx-marcas" aria-hidden="true"></span><div class="pf-mas-cab"><h2 id="pf-colab-t">En lo que he colaborado</h2>' +
-    (lista.length > 3 ? '<span class="pf-flechas"><button type="button" data-ir-c="-1" aria-label="Anteriores">' + ico("atras", 20) + '</button><button type="button" data-ir-c="1" aria-label="Siguientes">' + ico("flecha", 20) + "</button></span>" : "") + "</div>" +
-    "<p>Proyectos de otras personas o de un equipo en que participa " + esc(quien || "") + ".</p>" +
-    tira(lista.map((x) => ({ cuerpo: (portada ? portada(x) : "") + '<h3><a href="' + esc(urlVitrina(x)) + '">' + esc(x.titulo || "Sin título") + "</a></h3>" +
-      (x.de ? '<span class="pf-de">de <span data-perfil="' + esc(x.de) + '">@' + esc(x.de) + "</span></span>" : "") +
-      '<p class="pf-aporte">' + esc(x.aporte) + "</p>" + etiqueta(x.tipo, TIPOS[x.tipo] || "Proyecto") })), { rollo: true }) + "</section>";
-}
-export function activarRollo(raiz) {
-  const r = raiz.querySelector(".pf-colab .fx-tira"); if (!r) return;
-  raiz.querySelectorAll("[data-ir-c]").forEach((b) => b.onclick = () => r.scrollBy({ left: +b.dataset.irC * (r.querySelector(".fx-tira-t").offsetWidth) * 2, behavior: "smooth" }));
 }

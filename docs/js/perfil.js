@@ -1,6 +1,6 @@
 // Forja · perfil público en /<usuario> (Términos §10, Normas §3, §8 y §12, Privacidad §2 y §6 desde la versión 2026-12-09).
 // Optativo y parte apagado: nombre visible (si está vacío, el @usuario), bio corta, imagen por enlace, enlaces y las vitrinas publicadas;
-// desde la 2026-12-09-2, también «En lo que he colaborado» (colabora.js), solo en perfiles personales.
+// desde la 2026-12-09-2, también «En lo que he colaborado», solo en perfiles personales. Ambas van en estantes tipo catálogo (estante()).
 // Nunca correo, edad ni domicilio. El de un equipo lo editan sus dueños y nunca muestra la lista de personas.
 // La base decide todo (privado.perfil_visible, guardar_perfil, ver_perfil); aquí solo se muestra y se ayuda a llenarlo.
 //   paginaPerfil(raiz, usuario)  la página pública (la abre 404.html por medio de vitrina-pagina.js)
@@ -61,38 +61,41 @@ const CSS = `/* Layout: perfil público — ficha del creador (imagen, nombre, @
 .pf-enl a span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pf-enl a:hover{border-color:var(--fg)}
 .pf-enl .fx-ico{flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;color:var(--muted)}
-.pf-vit{background:var(--mesa);box-shadow:0 0 0 100vmax var(--mesa);clip-path:inset(0 -100vmax);padding:40px 0 48px}
-.pf-vit h2{font-family:var(--f-display);font-size:26px;margin:0 0 20px}
-.pf-dest{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:0;background:var(--card);text-decoration:none;color:var(--fg)}
-.pf-port{position:relative;aspect-ratio:16/10;background:var(--ac);display:flex;align-items:flex-end;padding:16px;overflow:hidden}
+.pf-vit{background:var(--mesa);box-shadow:0 0 0 100vmax var(--mesa);clip-path:inset(0 -100vmax);padding:40px 0 48px;display:flex;flex-direction:column;gap:48px}
+.pf-port{position:relative;aspect-ratio:5/4;background:var(--ac);display:flex;align-items:flex-end;padding:14px;overflow:hidden}
 .pf-port img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .pf-port span{position:relative;font-family:var(--f-display);font-weight:800;font-size:56px;line-height:1;color:var(--blanco);opacity:.85}
 .pf-port.con span{display:none}
-.pf-dest-t{padding:24px 24px 22px;display:flex;flex-direction:column;gap:10px;align-items:flex-start}
-.pf-dest-t h3{font-family:var(--f-display);font-size:36px;line-height:1.05;letter-spacing:-.02em;margin:0;overflow-wrap:anywhere}
-.pf-dest-t p{margin:0;color:var(--muted);font-size:17px}
-.pf-dest-t .fx-btn{margin-top:auto}
-.pf-dest-t .fx-ico{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.pf-mas{margin-top:32px}
-.pf-mas-cab{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
-.pf-mas-cab h3{font-family:var(--f-display);font-size:20px;margin:0}
-.pf-flechas{display:flex;gap:6px}
+/* Estante (tipo catálogo): boletos del mismo ancho que se deslizan de lado; mide lo mismo con 1 o con 60 */
+.pf-h2{font-family:var(--f-display);font-size:26px;margin:6px 0 16px}
+.pf-est-cab{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin-bottom:16px}
+.pf-est-cab h2{font-family:var(--f-display);font-size:26px;margin:6px 0 0}
+.pf-est-cab p{margin:4px 0 0;color:var(--muted);font-size:15px}
+.pf-flechas{display:flex;gap:6px;flex:none}
+.pf-flechas[hidden]{display:none}
 .pf-flechas button{width:44px;height:44px;display:grid;place-items:center;border:1px solid var(--line);border-radius:var(--r-m);background:var(--card);color:var(--fg);cursor:pointer}
+.pf-flechas button:disabled{opacity:.4;cursor:default}
 .pf-flechas .fx-ico{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.pf-estante{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:12px;scrollbar-width:thin}
-.pf-lomo{flex:0 0 260px;scroll-snap-align:start;display:flex;flex-direction:column;background:var(--card);color:var(--fg);text-decoration:none}
-.pf-lomo .pf-port span{font-size:36px}
-.pf-lomo-t{padding:12px 14px 14px;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
-.pf-lomo-t b{font-family:var(--f-display);font-weight:800;font-size:17px;line-height:1.15;overflow-wrap:anywhere}
-.pf-dest:hover h3,.pf-lomo:hover b{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
+.pf-estante{display:flex;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:12px;scrollbar-width:thin;overscroll-behavior-x:contain}
+.pf-lomo{position:relative;flex:0 0 300px;scroll-snap-align:start;display:flex;flex-direction:column;background:var(--card);color:var(--fg)}
+.pf-lomo-t{flex:1;padding:14px 16px 16px;display:flex;flex-direction:column;gap:6px;align-items:flex-start;min-width:0}
+.pf-lomo h3{font-family:var(--f-display);font-weight:800;font-size:20px;line-height:1.15;margin:0;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pf-lomo h3 a{color:var(--fg);text-decoration:none}
+.pf-lomo h3 a::after{content:"";position:absolute;inset:0}
+.pf-lomo:hover h3 a{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
+.pf-lema{margin:0;color:var(--muted);font-size:15px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pf-aporte{margin:0;font-size:15px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pf-de{position:relative;z-index:1;font-family:var(--f-num);font-size:13px;color:var(--muted)}
+.pf-de a{color:var(--muted)}
+.pf-meta{margin-top:auto;padding-top:6px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.pf-meta .fx-estado{margin:0}
 .pf-pie{margin-top:40px;border-top:1px solid var(--line);padding-top:16px;color:var(--muted);font-size:13px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}
 .pf-pie a,.pf-pie .fx-link{color:var(--muted)}
 .pf-pie .fx-link{min-height:44px}
 .pf-estado{min-height:70vh;display:grid;place-items:center;text-align:center;color:var(--muted)}
 .pf-estado h1{font-family:var(--f-display);color:var(--fg);font-size:26px;margin:0 0 8px}
 .pf .fx-cierre{margin-top:56px}
-@media (max-width:820px){.pf-dest{grid-template-columns:minmax(0,1fr)}.pf-dest-t h3{font-size:26px}}
-@media (max-width:620px){.pf-cab{grid-template-columns:minmax(0,1fr);padding:24px 0 36px}.pf-ava{width:104px;height:104px}.pf-ava span{font-size:36px}.pf-quien h1{font-size:36px}.pf-flechas{display:none}.pf-lomo{flex-basis:78%}}
+@media (max-width:620px){.pf-cab{grid-template-columns:minmax(0,1fr);padding:24px 0 36px}.pf-ava{width:104px;height:104px}.pf-ava span{font-size:36px}.pf-quien h1{font-size:36px}.pf-flechas{display:none}.pf-lomo{flex-basis:80%}.pf-est-cab h2{font-size:20px}}
 /* diálogo de reporte */
 .pf-op{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:var(--r-m);padding:10px 12px;min-height:44px;cursor:pointer}
 .pf-op:has(input:checked){border-color:var(--fg);background:var(--suave)}
@@ -114,6 +117,18 @@ const acento = (x) => (/^#[0-9a-f]{6}$/i.test(x.acento || "") ? x.acento : ACENT
 const portada = (x) => { const img = okUrl(x.portada);
   return '<div class="pf-port' + (img ? " con" : "") + '" style="--ac:' + acento(x) + '">' + (img ? '<img src="' + esc(img) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.classList.remove(\'con\');this.remove()">' : "") + "<span>" + esc((x.titulo || "·").slice(0, 1).toUpperCase()) + "</span></div>"; };
 const estado = (x) => (x.estado && ESTADOS[x.estado] ? '<span class="fx-estado e-' + esc(x.estado) + '" style="--tc:' + acento(x) + '">' + esc(ESTADOS[x.estado]) + "</span>" : "");
+// Un estante: su título y boletos del mismo ancho (portada grande, título y lo de cada tipo). Las flechas salen solo si no cabe todo.
+const estante = (k, titulo, sub, lista, cuerpo) => '<div class="pf-est" data-est="' + k + '"><div class="pf-est-cab"><div><span class="fx-marcas cat" aria-hidden="true"></span><h2 id="pf-' + k + '-t">' + esc(titulo) + "</h2>" + (sub ? "<p>" + esc(sub) + "</p>" : "") + "</div>" +
+    '<span class="pf-flechas" hidden><button type="button" data-ir="-1" aria-label="Anteriores">' + ico("atras", 20) + '</button><button type="button" data-ir="1" aria-label="Siguientes">' + ico("flecha", 20) + "</button></span></div>" +
+  '<div class="pf-estante" role="list" aria-labelledby="pf-' + k + '-t">' + lista.map((x) => '<article class="pf-lomo" role="listitem">' + portada(x) + '<div class="pf-lomo-t"><h3><a href="' + esc(urlVitrina(x)) + '">' + esc(x.titulo || "Sin título") + "</a></h3>" + cuerpo(x) + "</div></article>").join("") + "</div></div>";
+function activarEstantes(raiz) {
+  raiz.querySelectorAll("[data-est]").forEach((el) => {
+    const r = el.querySelector(".pf-estante"), f = el.querySelector(".pf-flechas"), [atras, adelante] = f.querySelectorAll("button");
+    const ver = () => { const sobra = r.scrollWidth - r.clientWidth > 4; f.hidden = !sobra; atras.disabled = r.scrollLeft < 4; adelante.disabled = r.scrollLeft > r.scrollWidth - r.clientWidth - 4; };
+    f.querySelectorAll("[data-ir]").forEach((b) => b.onclick = () => r.scrollBy({ left: +b.dataset.ir * Math.max(r.clientWidth * 0.8, 300), behavior: "smooth" }));
+    r.addEventListener("scroll", ver, { passive: true }); addEventListener("resize", ver); ver();
+  });
+}
 // La cabecera del perfil (también la usa la vista previa de Mi cuenta).
 export function cabeceraHTML(p, { previa = false } = {}) {
   const nombre = p.nombre || "@" + p.usuario, img = okUrl(p.imagen);
@@ -141,23 +156,21 @@ export async function paginaPerfil(raiz, usuario) {
   const meta = (sel, v) => { const m = document.querySelector(sel); if (m) m.content = v; };
   meta('meta[name="description"]', desc); meta('meta[property="og:title"]', nombre + " · Forja"); meta('meta[property="og:description"]', desc);
   const { data: ses } = await sb.auth.getSession();
-  const d = V[0], resto = V.slice(1), prueba = await modoPrueba();
+  const prueba = await modoPrueba();
   // «En lo que he colaborado» (desde la versión 2026-12-09-2): vitrinas de proyectos ajenos o de un equipo, con su aporte. Nunca en el perfil de un equipo.
-  const C = p.equipo ? [] : (p.colaboraciones || []), COL = C.length ? await import("./colabora.js") : null;
+  const C = p.equipo ? [] : (p.colaboraciones || []);
   raiz.innerHTML = '<div class="pf"><header><nav data-forja-nav></nav></header><main>' + (prueba ? franjaPrueba("Este perfil") : "") + cabeceraHTML(p) +
-    '<section class="pf-vit" aria-labelledby="pf-vit-t"><span class="fx-marcas cat" aria-hidden="true"></span><h2 id="pf-vit-t">Vitrinas</h2>' +
-    (d ? '<a class="pf-dest" href="' + esc(urlVitrina(d)) + '">' + portada(d) + '<div class="pf-dest-t">' + etiqueta(d.tipo, TIPOS[d.tipo] || "Proyecto") + "<h3>" + esc(d.titulo || "Sin título") + "</h3>" + (d.lema ? "<p>" + esc(d.lema) + "</p>" : "") + estado(d) +
-        '<span class="fx-btn borde">Ver la vitrina ' + ico("flecha", 18) + "</span></div></a>" +
-      (resto.length ? '<div class="pf-mas"><div class="pf-mas-cab"><h3>Más de @' + esc(p.usuario) + "</h3>" + (resto.length > 2 ? '<span class="pf-flechas"><button type="button" data-ir="-1" aria-label="Anteriores">' + ico("atras", 20) + '</button><button type="button" data-ir="1" aria-label="Siguientes">' + ico("flecha", 20) + "</button></span>" : "") + "</div>" +
-        '<div class="pf-estante" id="pf-estante">' + resto.map((x) => '<a class="pf-lomo" href="' + esc(urlVitrina(x)) + '">' + portada(x) + '<span class="pf-lomo-t"><b>' + esc(x.titulo || "Sin título") + "</b>" + etiqueta(x.tipo, TIPOS[x.tipo] || "Proyecto") + "</span></a>").join("") + "</div></div>" : "")
-      : '<div class="fx-empty">' + esc(nombre) + " todavía no publica vitrinas.</div>") + "</section>" +
-    (C.length ? COL.rolloColabora(C, { portada, quien: nombre }) : "") +
+    '<section class="pf-vit">' +
+      (V.length ? estante("vit", "Vitrinas", "", V, (x) => '<p class="pf-lema">' + esc(x.lema || "") + '</p><span class="pf-meta">' + etiqueta(x.tipo, TIPOS[x.tipo] || "Proyecto") + estado(x) + "</span>")
+        : C.length ? "" : '<div><span class="fx-marcas cat" aria-hidden="true"></span><h2 class="pf-h2">Vitrinas</h2><div class="fx-empty">' + esc(nombre) + " todavía no publica vitrinas.</div></div>") +
+      (C.length ? estante("colab", "En lo que he colaborado", "Proyectos de otras personas o de un equipo en que participa " + nombre + ".", C,
+        (x) => (x.de ? '<span class="pf-de">de <span data-perfil="' + esc(x.de) + '">@' + esc(x.de) + "</span></span>" : "") + '<p class="pf-aporte">' + esc(x.aporte) + '</p><span class="pf-meta">' + etiqueta(x.tipo, TIPOS[x.tipo] || "Proyecto") + "</span>") : "") +
+    "</section>" +
     (ses.session ? "" : '<section class="fx-cierre">' + fAvance(3, 160) + '<div><h2>¿Tú también estás creando algo?</h2><p>En Forja ordenas tu proyecto desde la primera chispa hasta su vitrina. Es gratis y solo pide tu correo.</p><a class="fx-btn" href="' + u("entrar/") + '">Crear mi cuenta</a></div></section>') +
     '<footer class="pf-pie"><span>Perfil de @' + esc(p.usuario) + ' en <a href="' + RAIZ + '">Forja</a> · <a href="' + u("normas/#nombres") + '">Normas</a></span><button type="button" class="fx-link" id="pf-reportar">Reportar este perfil</button></footer></main></div>';
   nav(null);
-  const est = document.getElementById("pf-estante");
-  raiz.querySelectorAll("[data-ir]").forEach((b) => b.onclick = () => est.scrollBy({ left: +b.dataset.ir * (est.querySelector(".pf-lomo").offsetWidth + 14) * 2, behavior: "smooth" }));
-  if (COL) { COL.activarRollo(raiz); enlazarPerfiles(raiz); }
+  activarEstantes(raiz);
+  if (C.length) enlazarPerfiles(raiz);
   document.getElementById("pf-reportar").onclick = () => reportar(p.usuario);
   if (location.hash === "#reportar") reportar(p.usuario);
 }
