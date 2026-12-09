@@ -81,6 +81,50 @@
     "igual": "Tu contenido sigue siendo tuyo. No vendemos datos, no hay publicidad y no usamos lo que creas para entrenar inteligencia artificial.",
     "firma": "El equipo de Digital Monster"
    }
+  },
+  {
+   "id": "2026-12-09",
+   "docs": [
+    "terminos",
+    "privacidad",
+    "normas"
+   ],
+   "inactivas": true,
+   "resumen": "Llega el @usuario: cada cuenta tendrá un nombre propio que forma la dirección de sus vitrinas (forja.digitalmonster.cl/usuario/proyecto) y, si quiere, un perfil público, que parte apagado y con un nombre visible opcional. El @usuario se puede cambiar una vez cada seis meses; el anterior queda bloqueado 30 días y después queda libre. Hay nombres que no se pueden usar, y ahora se pueden reportar los perfiles y los precios compartidos. La Política de cookies y las condiciones de pagos no cambian.",
+   "correo": {
+    "asunto": "Llega tu @usuario a Forja: lo que cambia, en un minuto",
+    "previa": "Vas a tener un nombre propio y, si quieres, un perfil. Te contamos cómo funciona.",
+    "titulo": "Llega tu @usuario a Forja",
+    "intro": "Hasta ahora, las vitrinas de Forja tenían direcciones sueltas. Desde que rija esta versión, cada cuenta va a tener un nombre propio, el @usuario, y la dirección de cada vitrina va a ser forja.digitalmonster.cl/tu-usuario/tu-proyecto.\n\nPara eso actualizamos los Términos, la Privacidad y las Normas. Esto es lo que cambia para ti:",
+    "destacados": [
+     {
+      "t": "Eliges tu @usuario al entrar",
+      "d": "El día que rige la versión nueva, Forja te pedirá elegirlo. Va por orden de llegada: si alguien lo pide antes, tendrás que elegir otro. Los enlaces y QR que ya compartiste siguen funcionando."
+     },
+     {
+      "t": "Un perfil, solo si quieres",
+      "d": "Parte apagado. Si lo enciendes, muestra tu nombre visible, una bio corta, una imagen, tus enlaces y tus vitrinas publicadas. El nombre visible puede ser el real, uno artístico o ninguno: nunca te pediremos tu nombre real."
+     },
+     {
+      "t": "Lo puedes cambiar una vez cada seis meses",
+      "d": "El nombre anterior queda guardado para ti 30 días: sus enlaces llevan al nuevo y nadie más puede tomarlo. Te iremos recordando actualizar tus QR. Después queda libre. Si fue un error de tipeo, escríbenos y lo corregimos sin gastar el cambio."
+     },
+     {
+      "t": "Nombres que no se pueden usar",
+      "d": "Los que usa Forja para sus páginas, los que se hacen pasar por Forja, Digital Monster o la moderación, los que suplantan a otra persona o marca, y las groserías u ofensas."
+     },
+     {
+      "t": "Más cosas se pueden reportar",
+      "d": "Además de las vitrinas, ahora también los perfiles y los precios compartidos en Cotizaciones. Como siempre, cada reporte lo revisa una persona y nada se oculta solo."
+     },
+     {
+      "t": "Si borras tu cuenta",
+      "d": "Tu perfil y tus vitrinas desaparecen al instante. Tu @usuario queda bloqueado 30 días, para que nadie lo use mientras tanto, y después queda libre."
+     }
+    ],
+    "igual": "Tus proyectos siguen privados y nada se publica solo. Tu correo nunca aparece en tu perfil. No vendemos datos, no hay publicidad y no usamos lo que creas para entrenar inteligencia artificial. Los documentos de cookies y de pagos no cambian.",
+    "firma": "El equipo de Digital Monster"
+   }
   }
  ]
 }
