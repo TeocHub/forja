@@ -125,6 +125,50 @@
     "igual": "Tus proyectos siguen privados y nada se publica solo. Tu correo nunca aparece en tu perfil. No vendemos datos, no hay publicidad y no usamos lo que creas para entrenar inteligencia artificial. Los documentos de cookies y de pagos no cambian.",
     "firma": "El equipo de Digital Monster"
    }
+  },
+  {
+   "id": "2026-12-09-2",
+   "docs": [
+    "terminos",
+    "privacidad",
+    "normas"
+   ],
+   "inactivas": true,
+   "resumen": "Llega el @usuario: cada cuenta tendrá un nombre propio que forma la dirección de sus vitrinas (forja.digitalmonster.cl/usuario/proyecto) y, si quiere, un perfil público, que parte apagado, con un nombre visible opcional y, si quiere, los proyectos en que colabora («En lo que he colaborado», con la aceptación de quien administra cada proyecto). El @usuario se puede cambiar una vez cada seis meses; el anterior queda bloqueado 30 días y después queda libre. Hay nombres que no se pueden usar, y ahora se pueden reportar los perfiles y los precios compartidos. La Política de cookies y las condiciones de pagos no cambian.",
+   "correo": {
+    "asunto": "Un ajuste antes del 24: tus colaboraciones en tu perfil",
+    "previa": "Reemplaza el aviso de esta mañana y rige el mismo día, el 24 de diciembre.",
+    "titulo": "Sumamos «En lo que he colaborado»",
+    "intro": "Esta mañana te avisamos que el 24 de diciembre llega tu @usuario a Forja. Antes de que rija, sumamos una cosa más: tu perfil también podrá mostrar los proyectos de otras personas o de un equipo en que participas, como un portafolio.\n\nEsta versión reemplaza a la que avisamos hoy y rige el mismo día, el 24 de diciembre. Todo lo demás que te contamos sigue igual. Esto es lo que cambia para ti:",
+    "destacados": [
+     {
+      "t": "En lo que he colaborado",
+      "d": "Si participas en un proyecto de otra persona o de un equipo, puedes mostrarlo en tu perfil con una línea sobre tu aporte. Aparece solo si tú lo eliges y quien administra el proyecto lo acepta, y cualquiera de los dos lo puede quitar."
+     },
+     {
+      "t": "Eliges tu @usuario al entrar",
+      "d": "El 24 de diciembre, Forja te pedirá elegirlo. Va por orden de llegada. Los enlaces y QR que ya compartiste siguen funcionando."
+     },
+     {
+      "t": "Un perfil, solo si quieres",
+      "d": "Parte apagado. Si lo enciendes, muestra tu nombre visible, una bio corta, una imagen, tus enlaces y tus vitrinas. El nombre visible puede ser el real, uno artístico o ninguno."
+     },
+     {
+      "t": "Lo puedes cambiar una vez cada seis meses",
+      "d": "El nombre anterior queda guardado para ti 30 días: sus enlaces llevan al nuevo y nadie más puede tomarlo. Después queda libre."
+     },
+     {
+      "t": "Nombres que no se pueden usar",
+      "d": "Los que usa Forja para sus páginas, los que se hacen pasar por Forja, Digital Monster o la moderación, los que suplantan a otra persona o marca, y las groserías u ofensas."
+     },
+     {
+      "t": "Más cosas se pueden reportar",
+      "d": "Además de las vitrinas, ahora también los perfiles y los precios compartidos. Cada reporte lo revisa una persona y nada se oculta solo."
+     }
+    ],
+    "igual": "Tus proyectos siguen privados y nada se publica solo. Nadie puede mostrar tu nombre en un proyecto sin que tú lo elijas. Tu correo nunca aparece en tu perfil. No vendemos datos, no hay publicidad y no usamos lo que creas para entrenar inteligencia artificial. Los documentos de cookies y de pagos no cambian.",
+    "firma": "El equipo de Digital Monster"
+   }
   }
  ]
 }
