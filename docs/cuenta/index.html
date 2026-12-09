@@ -54,6 +54,9 @@ details.borrar[open] summary{margin-bottom:8px}
 .pref span{display:flex;flex-direction:column;gap:2px}
 .pref small{color:var(--muted);font-size:13px;line-height:1.45}
 .sub{font-family:var(--f-display);font-size:17px;margin:8px 0 0}
+.sub2{font-family:var(--f-body);font-size:15px;font-weight:700;margin:4px 0 0}
+.esp-perfil{display:flex;flex-direction:column;gap:10px}
+.esp-perfil+.esp-perfil{border-top:1px solid var(--line);padding-top:18px;margin-top:8px}
 .seguidas{display:flex;flex-direction:column}
 .seguida{display:flex;justify-content:space-between;align-items:center;gap:10px;border-top:1px solid var(--line);padding:8px 0}
 .seguida .btn{font-size:13px;padding:5px 10px}
@@ -75,7 +78,7 @@ let SES, PREFS, TIENE_PREFS = false;
 
 conSesion($("app"), async (ses) => {
   SES = ses;
-  const [pl, ms, rp, ac, pf, sg, lc, rpp] = await Promise.all([
+  const [pl, ms, rp, ac, pf, sg, lc, rpp, rpf] = await Promise.all([
     plan(),
     sb.from("mensajes").select("id,tipo,texto,estado,respuesta,creado_en,respondido_en").order("creado_en", { ascending: false }).limit(30),
     sb.from("reportes").select("id,motivo,estado,creado_en,revisado_en").order("creado_en", { ascending: false }).limit(30),
@@ -84,14 +87,18 @@ conSesion($("app"), async (ses) => {
     sb.rpc("mis_seguidas"),
     sb.rpc("mis_lecturas"),
     sb.from("reportes_precios").select("id,motivo,estado,creado_en,copia").order("creado_en", { ascending: false }).limit(30),
+    sb.from("reportes_perfiles").select("id,usuario,motivo,estado,creado_en,revisado_en").order("creado_en", { ascending: false }).limit(30),
   ]);
-  // Reportes de vitrinas y de precios compartidos, juntos y del más nuevo al más viejo.
+  // Reportes de vitrinas, perfiles y precios compartidos, juntos y del más nuevo al más viejo.
   const REPS = [...(rp.data || []).map((r) => ({ ...r, que: "Vitrina", m: MOTIVOS[r.motivo] })),
-    ...(rpp.data || []).map((r) => ({ ...r, que: "Precio de " + ((r.copia || {}).proveedor || "un proveedor"), m: MOTIVO_PRECIO[r.motivo] }))]
+    ...(rpp.data || []).map((r) => ({ ...r, que: "Precio de " + ((r.copia || {}).proveedor || "un proveedor"), m: MOTIVO_PRECIO[r.motivo] })),
+    ...(rpf.data || []).map((r) => ({ ...r, que: "Perfil @" + r.usuario, m: MOTIVOS[r.motivo] }))]
     .sort((a, b) => String(b.creado_en).localeCompare(String(a.creado_en)));
   const EL = await estadoLegal();
   // @usuario: el personal y el de cada equipo (desde que rige la versión 2026-12-09).
   const ACT = await usuariosActivos(), ESPS = ACT ? await espacios() : [];
+  // Perfil público de cada espacio que administras (Términos §10): parte apagado.
+  const PERF = ACT ? ((await sb.from("perfiles").select("*")).data || []) : [];
   const LECT = (lc.data || []).filter((x) => Object.keys(x.respuestas || {}).length || (x.comentarios || []).length);
   PREFS = pf.data || { boletin: false, funciones: true, vitrinas: true }; TIENE_PREFS = !!pf.data;
   const creada = ses.user.created_at ? fecha(ses.user.created_at) : "";
@@ -99,8 +106,9 @@ conSesion($("app"), async (ses) => {
     '<header><h1>Mi cuenta</h1><p class="lead">Tus avisos, tus mensajes con el equipo de Forja y el control de tus datos.</p></header>' +
     '<section class="blq"><div class="fila"><h2>' + esc(ses.user.email) + '</h2><span class="plan">' + (pl.mas ? pl.nombre + (pl.hasta ? " hasta el " + fecha(pl.hasta) : "") : "Plan gratis") + "</span></div>" +
     "<p>" + (creada ? "Cuenta creada el " + creada + ". " : "") + 'Entras con un enlace a tu correo, sin contraseña. <a href="../planes/">Ver los planes</a></p></section>' +
-    (ACT ? '<section class="blq" id="usuario"><h2>Tu @usuario</h2><p>Tu nombre en Forja. Forma la dirección de tus vitrinas y nunca muestra tu correo.</p>' +
-      ESPS.map((e, i) => (e.tipo === "equipo" ? '<h3 class="sub">Equipo «' + esc(e.nombre) + '»</h3>' : "") + '<div data-u="' + i + '"></div>').join("") + "</section>" : "") +
+    (ACT ? '<section class="blq" id="perfil"><h2>Perfil</h2><p>Tu @usuario y tu perfil público. El @usuario forma la dirección de tus vitrinas; el perfil es optativo, parte apagado y nunca muestra tu correo.</p>' +
+      ESPS.map((e, i) => '<div class="esp-perfil"' + (i === 0 ? ' id="usuario"' : "") + ">" + (e.tipo === "equipo" ? '<h3 class="sub">Equipo «' + esc(e.nombre) + "»</h3>" : "") +
+        '<h4 class="sub2">@usuario</h4><div data-u="' + i + '"></div><h4 class="sub2">Perfil público</h4><div data-pf="' + i + '"></div></div>').join("") + "</section>" : "") +
     '<section class="blq" id="b-avisos"><h2>Avisos</h2><div id="avisos"></div><p class="vacio" id="sin-avisos" hidden>No tienes avisos nuevos. Aquí te contamos si revisamos algo tuyo o respondemos un mensaje.</p></section>' +
     '<section class="blq" id="escribenos"><h2>Escríbenos</h2><p>Para dudas, problemas, solicitudes sobre tus datos personales o para apelar una decisión. Te respondemos aquí mismo, como aviso. También puedes escribir a forja@digitalmonster.cl.</p>' +
     '<form class="forma" id="f-msj"><label>Sobre qué<select id="m-tipo"><option value="contacto">Contacto o consulta</option><option value="privacidad">Mis datos personales (acceso, corrección, oposición, bloqueo…)</option></select></label>' +
@@ -114,19 +122,25 @@ conSesion($("app"), async (ses) => {
        ["vitrinas", "Proyectos que sigues", "Las novedades que envían los proyectos que sigues (cada uno puede escribir como mucho una vez por semana)."]]
         .map(([k, t, d]) => '<label class="pref"><input type="checkbox" data-pref="' + k + '"' + (PREFS[k] ? " checked" : "") + "><span><b>" + t + "</b><small>" + d + "</small></span></label>").join("") + "</div>" +
       '<h3 class="sub">Proyectos que sigues</h3>' + ((sg.data || []).length ? '<div class="seguidas">' + sg.data.map((x) => '<div class="seguida">' + (x.visible ? '<a href="' + esc(urlVitrina(x)) + '">' + esc(x.titulo || x.slug) + "</a>" : "<span>" + esc(x.titulo || x.slug) + " <small>(no publicada)</small></span>") + '<button type="button" class="btn" data-dejar="' + esc(x.slug) + '">Dejar de seguir</button></div>').join("") + "</div>" : '<p class="vacio">Aún no sigues ningún proyecto. En cada vitrina que tenga el botón, puedes seguirla para recibir sus novedades.</p>') + "</section>" +
-    '<section class="blq"><h2>Mis reportes</h2>' + (REPS.length ? (REPS.map((r) => { const e = EST_REP[r.estado] || [r.estado, ""]; return '<div class="msj"><div class="fila"><b>' + esc(r.m || r.motivo) + '</b><span class="est ' + e[1] + '">' + e[0] + "</span></div><small>" + esc(r.que) + " · enviado " + hace(r.creado_en) + "</small></div>"; }).join("")) : '<p class="vacio">No has reportado nada. Si ves algo que rompe las <a href="../normas/">normas</a>, usa "Reportar esta vitrina" al final de esa página, o "Reportar" en un precio de la comunidad.</p>') + "</section>" +
+    '<section class="blq"><h2>Mis reportes</h2>' + (REPS.length ? (REPS.map((r) => { const e = EST_REP[r.estado] || [r.estado, ""]; return '<div class="msj"><div class="fila"><b>' + esc(r.m || r.motivo) + '</b><span class="est ' + e[1] + '">' + e[0] + "</span></div><small>" + esc(r.que) + " · enviado " + hace(r.creado_en) + "</small></div>"; }).join("")) : '<p class="vacio">No has reportado nada. Si ves algo que rompe las <a href="../normas/">normas</a>, usa "Reportar esta vitrina" o "Reportar este perfil" al final de esa página, o "Reportar" en un precio de la comunidad.</p>') + "</section>" +
     '<section class="blq"><h2>Documentos que aceptaste</h2><div class="docs">' + DOCUMENTOS.map((d) => { const a = (ac.data || []).find((x) => x.documento === d); return '<a href="../' + d + '/"><b>' + NOMBRE_DOC[d] + "</b><small>" + (a ? "Versión del " + fechaDocs(EL, a.version) + (a.aceptado_en ? ", aceptada el " + fecha(a.aceptado_en) : "") : "Sin aceptar") + "</small></a>"; }).join("") + "</div></section>" +
     (LECT.length ? '<section class="blq" id="lecturas"><h2>Lo que opinaste como lector beta</h2><p>Tus respuestas y comentarios en rondas de otras personas. Quien maneja cada ronda los ve con el nombre que te dio, nunca tu correo. Puedes borrarlos cuando quieras, también si ya te quitaron de la ronda.</p>' +
       LECT.map((x) => '<div class="seguida"><span><b>' + esc(x.proyecto) + "</b> · " + esc(x.titulo) + " <small>(" + ((n) => n + (n === 1 ? " opinión" : " opiniones"))(Object.keys(x.respuestas || {}).length + (x.comentarios || []).length) + (x.quitado ? " · ya no estás en la ronda" : x.abierta ? " · abierta" : " · cerrada") + ")</small></span>" +
         (x.abierta ? '<a class="btn" href="../prueba/?t=' + encodeURIComponent(x.token) + '">Abrir</a>' : "") + '<button type="button" class="btn" data-borrar-lect="' + esc(x.token) + '">Borrar lo que respondí</button></div>').join("") + "</section>" : "") +
-    '<section class="blq" id="datos"><h2>Tus datos</h2><p>Todo lo que guardaste en Forja en un archivo JSON: proyectos, escritura, referentes y obras analizadas, pizarras, bitácora, ideas del Semillero, rondas de lectores beta (las tuyas y lo que respondiste en otras), cotizaciones, vitrinas, sugerencias, mensajes y reportes. Para tus proyectos, la <b>biblia</b> de cada uno es una copia más legible.</p><div class="acc"><button class="btn" type="button" id="descargar">Descargar mis datos</button></div></section>' +
-    '<section class="blq zona"><h2>Borrar mi cuenta</h2><p>Se borran de inmediato tu correo, tus proyectos (con sus ideas del Semillero, rondas de lectores beta y todo lo demás), vitrinas publicadas, cotizaciones, precios compartidos, lo que respondiste como lector beta, mensajes, sugerencias, reportes y avisos. No se puede deshacer. Si tienes proyectos importantes, descarga tus datos antes.</p>' +
+    '<section class="blq" id="datos"><h2>Tus datos</h2><p>Todo lo que guardaste en Forja en un archivo JSON: tu @usuario y tu perfil público, proyectos, escritura, referentes y obras analizadas, pizarras, bitácora, ideas del Semillero, rondas de lectores beta (las tuyas y lo que respondiste en otras), cotizaciones, vitrinas, sugerencias, mensajes y reportes. Para tus proyectos, la <b>biblia</b> de cada uno es una copia más legible.</p><div class="acc"><button class="btn" type="button" id="descargar">Descargar mis datos</button></div></section>' +
+    '<section class="blq zona"><h2>Borrar mi cuenta</h2><p>Se borran de inmediato tu correo, tu perfil público, tus proyectos (con sus ideas del Semillero, rondas de lectores beta y todo lo demás), vitrinas publicadas, cotizaciones, precios compartidos, lo que respondiste como lector beta, mensajes, sugerencias, reportes y avisos. No se puede deshacer. Tu @usuario queda bloqueado 30 días y después otra persona lo puede tomar. Si tienes proyectos importantes, descarga tus datos antes.</p>' +
     '<details class="borrar"><summary>Quiero borrar mi cuenta</summary><form class="forma" id="f-borrar"><label>Escribe BORRAR para confirmar<input id="b-conf" autocomplete="off" spellcheck="false"></label><div class="acc"><button class="btn peligro lleno" type="submit" id="b-si" disabled>Borrar mi cuenta para siempre</button></div></form></details></section>';
-  if (ACT) { const { bloqueUsuario } = await import("../js/usuario.js"); ESPS.forEach((e, i) => bloqueUsuario($("app").querySelector('[data-u="' + i + '"]'), e, { alCambiar: () => setTimeout(() => location.reload(), 1400) })); }
+  if (ACT) {
+    const [{ bloqueUsuario }, { bloquePerfil }] = await Promise.all([import("../js/usuario.js"), import("../js/perfil.js")]);
+    ESPS.forEach((e, i) => {
+      bloqueUsuario($("app").querySelector('[data-u="' + i + '"]'), e, { alCambiar: () => setTimeout(() => location.reload(), 1400) });
+      bloquePerfil($("app").querySelector('[data-pf="' + i + '"]'), e, PERF.find((x) => x.espacio_id === e.id) || null, { alCambiar: () => setTimeout(() => location.reload(), 1400) });
+    });
+  }
   const n = await avisos($("avisos"));
   $("sin-avisos").hidden = n > 0;
   if (location.hash === "#escribenos") $("escribenos").scrollIntoView();
-  else if (location.hash === "#usuario" && $("usuario")) $("usuario").scrollIntoView();
+  else if ((location.hash === "#usuario" || location.hash === "#perfil") && $("perfil")) $("perfil").scrollIntoView();
   else if (location.hash === "#datos") $("datos").scrollIntoView();
 
   $("f-msj").onsubmit = async (e) => {
@@ -178,11 +192,12 @@ async function descargar() {
   const out = { exportado_en: new Date().toISOString(), cuenta: { correo: SES.user.email, creada_en: SES.user.created_at, ultimo_ingreso: (await sb.rpc("mi_ultimo_acceso")).data || null } };
   const { data: e } = await sb.from("espacios").select("*").eq("id", esp).maybeSingle(); out.espacio = e;
   { const p = (await espacios()).find((x) => x.id === esp) || {}; if (p.usuario) out.usuario = { usuario: p.usuario, ultimo_cambio: p.usuario_cambio || null, anterior: p.usuario_anterior || null }; }
+  { const { data } = await sb.from("perfiles").select("encendido,nombre,bio,imagen,enlaces,oculto,ocultado,pedido,creado_en,actualizado_en").eq("espacio_id", esp).maybeSingle(); if (data) out.perfil_publico = data; }
   { const { data } = await sb.rpc("mis_seguidas"); out.proyectos_que_sigues = data || []; }
   { const { data } = await sb.rpc("mis_anotadas"); out.recompensas_en_que_te_anotaste = data || []; }
   { const { data } = await sb.rpc("mis_lecturas"); out.rondas_en_que_lees_o_pruebas = (data || []).map(({ token, ...x }) => x); }
   for (const t of TABLAS) { const { data, error } = await sb.from(t).select("*").eq("espacio_id", esp); out[t] = error ? { error: error.message } : data; }
-  for (const [t, c] of [["mensajes", "id,tipo,texto,estado,respuesta,creado_en,respondido_en"], ["reportes", "motivo,detalle,estado,creado_en,revisado_en"], ["reportes_precios", "motivo,detalle,estado,creado_en,revisado_en,copia"], ["avisos", "tipo,titulo,texto,leido,creado_en"], ["aceptaciones", "documento,version,aceptado_en"], ["interes_funciones", "funcion,creado_en,avisado_en"], ["sugerencias", "area,texto,estado,respuesta,creado_en,revisado_en"], ["correo_prefs", "boletin,funciones,vitrinas,boletin_desde"]]) {
+  for (const [t, c] of [["mensajes", "id,tipo,texto,estado,respuesta,creado_en,respondido_en"], ["reportes", "motivo,detalle,estado,creado_en,revisado_en"], ["reportes_precios", "motivo,detalle,estado,creado_en,revisado_en,copia"], ["reportes_perfiles", "usuario,motivo,detalle,estado,creado_en,revisado_en,copia"], ["avisos", "tipo,titulo,texto,leido,creado_en"], ["aceptaciones", "documento,version,aceptado_en"], ["interes_funciones", "funcion,creado_en,avisado_en"], ["sugerencias", "area,texto,estado,respuesta,creado_en,revisado_en"], ["correo_prefs", "boletin,funciones,vitrinas,boletin_desde"]]) {
     const { data } = await sb.from(t).select(c); out[t] = data || [];
   }
   const a = document.createElement("a");

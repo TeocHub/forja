@@ -58,10 +58,10 @@ export async function porSlug() {
 }
 
 // 404.html: /<usuario>/<proyecto>. Si el @usuario cambió hace menos de 30 días, lleva al nuevo.
-// /<usuario> solo (el perfil) todavía no muestra nada, igual que un perfil apagado: no dice si ese @usuario existe.
+// /<usuario> solo es el perfil público (perfil.js): apagado, oculto o de una cuenta suspendida se ve igual que un @usuario que no existe.
 export async function porDireccion() {
   const partes = location.pathname.split("/").filter(Boolean).map((x) => { try { return decodeURIComponent(x).toLowerCase(); } catch (e) { return ""; } });
-  if (partes.length === 1 && USUARIO.test(partes[0])) { nada("No hay nada que mostrar aquí", "Si buscabas una vitrina, revisa que el enlace esté completo."); return; }
+  if (partes.length === 1 && USUARIO.test(partes[0])) { (await import("./perfil.js")).paginaPerfil(raiz, partes[0]); return; }
   if (partes.length !== 2 || !USUARIO.test(partes[0]) || !SLUG.test(partes[1])) { nada("No encontramos esta página", "Revisa que el enlace esté completo."); return; }
   const [usuario, nombre] = partes;
   const { data, error } = await sb.from("vitrinas_publicadas").select(COLS).eq("usuario", usuario).eq("nombre", nombre).maybeSingle();
@@ -84,6 +84,8 @@ function mostrar(data) {
   document.querySelector('meta[name="theme-color"]').content = d.acento;
   document.documentElement.style.background = "transparent";
   pintarVitrina(raiz, d, { fecha: (data.publicado_en || "").slice(0, 10), usuario: data.usuario });
+  // «Vitrina de @usuario» lleva al perfil si su dueño lo encendió.
+  if (data.usuario) import("./perfil.js").then((m) => m.enlazarPerfiles(raiz)).catch(() => {});
   document.body.style.background = getComputedStyle(raiz.querySelector(".vt")).backgroundColor;
   if (location.hash && location.hash !== "#reportar") { const s = document.querySelector("#vt-" + location.hash.slice(1)); if (s) s.scrollIntoView(); }
   const rb = raiz.querySelector(".vt-reportar"); if (rb) rb.onclick = reportar;

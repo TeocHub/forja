@@ -177,10 +177,10 @@ const MI = { bandera: "M5 21V4 M5 4h11l-2 4 2 4H5", sobre: "M3 6h18v12H3z M3 6l9
 Object.assign(ICONOS, MI);
 // Las nueve pestañas: nombre, ícono y para qué sirve.
 const TABS = [
-  ["reportes", "Reportes", "bandera", "Vitrinas y precios compartidos que alguien reportó. Nada se oculta solo: mira las pruebas y decide."],
+  ["reportes", "Reportes", "bandera", "Vitrinas, perfiles y precios compartidos que alguien reportó. Nada se oculta solo: mira las pruebas y decide."],
   ["mensajes", "Mensajes y apelaciones", "sobre", "Lo que escriben desde Mi cuenta y las apelaciones de vitrinas suspendidas. La respuesta les llega como aviso."],
   ["sugerencias", "Sugerencias", "papeleta", "Ideas de la comunidad desde la casilla de Planes. Tímbralas y, si quieres, responde."],
-  ["suspendidas", "Suspendidas", "pausa", "Vitrinas que no se pueden ver ni publicar hasta que se restauren."],
+  ["suspendidas", "Suspendidas", "pausa", "Vitrinas que no se pueden ver ni publicar hasta que se restauren, y perfiles ocultos."],
   ["explorar", "En Explorar", "brujula", "Las vitrinas que hoy aparecen en Explorar."],
   ["correos", "Correos", "avion", "Avisos de herramientas listas y el boletín. Escribe a la izquierda y mira a la derecha cómo llega."],
   ["documentos", "Documentos", "hoja", "Versiones de los documentos legales y cuentas inactivas. Ninguna versión se publica sin avisarla antes a todas las cuentas."],
@@ -206,7 +206,7 @@ async function cargar() {
 const vacio = (i, t, x) => '<div class="vacio">' + ico(i, 30) + "<b>" + esc(t) + "</b>" + (x ? "<span>" + esc(x) + "</span>" : "") + "</div>";
 const num = (n) => String(n).padStart(2, "0");
 function pintar() {
-  const n = { reportes: D.reportes.length + (D.precios || []).length, mensajes: D.mensajes.length, sugerencias: (D.sugerencias || []).length };
+  const n = { reportes: D.reportes.length + (D.precios || []).length + (D.perfiles || []).length, mensajes: D.mensajes.length, sugerencias: (D.sugerencias || []).length };
   const t = TABS.find((x) => x[0] === pest);
   $("app").innerHTML = '<div class="mod"><aside class="m-lado" aria-label="Pestañas de moderación"><div class="m-tit"><small>Forja</small><b>Moderación</b></div>' +
     '<div class="m-tabs" role="tablist" aria-orientation="vertical">' + TABS.map(([k, nombre, i]) => '<button type="button" role="tab" id="tab-' + k + '" aria-controls="lista" data-t="' + k + '" aria-selected="' + (k === pest) + '">' + ico(i, 21) + '<span class="lg">' + nombre + '</span><span class="co">' + nombre.split(" ").pop() .replace(/^apelaciones$/, "Mensajes") + "</span>" + (n[k] ? '<span class="n" aria-label="' + n[k] + ' pendientes">' + n[k] + "</span>" : "") + "</button>").join("") + "</div></aside>" +
@@ -227,8 +227,8 @@ $("ver-x").onclick = () => $("ver").close();
 
 /* ---------- reportes: cada vitrina es un expediente con sus papeletas ---------- */
 function reportes() {
-  const P = D.precios || [];
-  if (!D.reportes.length && !P.length) { $("lista").innerHTML = vacio("bandera", "No hay reportes pendientes", "Cuando alguien reporte una vitrina o un precio compartido, aparece aquí."); return; }
+  const P = D.precios || [], PF = D.perfiles || [];
+  if (!D.reportes.length && !P.length && !PF.length) { $("lista").innerHTML = vacio("bandera", "No hay reportes pendientes", "Cuando alguien reporte una vitrina, un perfil o un precio compartido, aparece aquí."); return; }
   $("lista").innerHTML = (D.reportes.length ? '<div class="mesa">' + D.reportes.map((c, i) =>
     '<article class="caso" data-v="' + c.vitrina_id + '"><div class="caso-cab"><div><span class="ficha">Expediente N.º ' + num(i + 1) + " · " + esc(dirDe(c.slug)) + " · " + c.reportes.length + (c.reportes.length === 1 ? " reporte" : " reportes") + "</span><h2>" + esc(c.titulo || "Sin título") + "</h2></div>" +
       (c.suspendida ? '<span class="timbre mal">Suspendida</span>' : c.en_explorar ? '<span class="timbre tinta">En Explorar</span>' : '<span class="timbre">Solo enlace</span>') + "</div>" +
@@ -238,9 +238,11 @@ function reportes() {
           (sosp ? '<small class="sosp">Ojo: cuenta nueva o con reportes desestimados. Revisa con cuidado.</small>' : "") + "</div>"; }).join("") + "</div>" +
       '<div class="acc">' + verBtn(c.vitrina_id, c.titulo) + '<button type="button" class="btn" data-res="desestimado">No infringe</button><button type="button" class="btn" data-res="mala_fe">Reportes de mala fe</button>' +
       (c.en_explorar ? '<button type="button" class="btn" data-fuera>Sacar de Explorar…</button>' : "") + '<button type="button" class="btn peligro" data-susp>Suspender…</button></div><div class="f"></div></article>').join("") + "</div>" : "") +
+    (PF.length ? '<h2 class="h2s">Perfiles</h2><div class="mesa">' + PF.map(casoPerfil).join("") + "</div>" : "") +
     (P.length ? '<h2 class="h2s">Precios compartidos</h2><div class="mesa">' + P.map(casoPrecio).join("") + "</div>" : "");
   enlazarVer();
   enlazarPrecios();
+  enlazarPerfiles();
   $("lista").querySelectorAll("[data-res]").forEach((b) => b.onclick = async () => {
     const v = b.closest("[data-v]").dataset.v;
     if (b.dataset.res === "mala_fe" && b.dataset.seguro !== "1") { b.dataset.seguro = "1"; b.textContent = "¿Todos de mala fe? Toca de nuevo"; return; }
@@ -250,6 +252,68 @@ function reportes() {
   });
   $("lista").querySelectorAll("[data-susp]").forEach((b) => b.onclick = () => formSuspender(b.closest("[data-v]")));
   $("lista").querySelectorAll("[data-fuera]").forEach((b) => b.onclick = () => formExplorar(b.closest("[data-v]")));
+}
+/* ---------- un perfil reportado: la copia guardada al reportar, cómo está ahora y las papeletas (Normas §12) ---------- */
+// Lo que mostraba el perfil, en texto: los enlaces e imágenes no se abren desde aquí.
+const fichaPerfil = (x) => (x.nombre ? "Nombre visible: " + esc(x.nombre) : "Sin nombre visible (se muestra el @usuario)") + (x.bio ? "\nBio: " + esc(x.bio) : "") +
+  (x.imagen ? "\nImagen (sin abrir): " + esc(x.imagen) : "") + ((x.enlaces || []).length ? "\nEnlaces (sin abrir): " + x.enlaces.map((l) => (l.t ? esc(l.t) + " → " : "") + esc(l.url)).join(" · ") : "") +
+  ((x.vitrinas || []).length ? "\nVitrinas: " + x.vitrinas.map((v) => esc(v.titulo || "Sin título") + " (/" + esc(v.direccion) + ")").join(" · ") : "");
+const PLANTILLA_PERFIL = {
+  estafa: "Tu perfil se hace pasar por otra persona, creador, estudio o marca, o promete algo que no pudimos verificar. Cámbialo para que muestre quién eres tú.",
+  ofensivo: "Tu perfil incluye contenido que ataca o acosa a personas o grupos. Quítalo para que se pueda ver.",
+  menores: "Tu perfil incluye contenido que pone en riesgo a menores de edad, lo que está prohibido en Forja.",
+  derechos: "Tu perfil usa imágenes, nombres o marcas de otras personas como si fueran tuyas. Quítalas o indica claramente su autoría.",
+  datos: "Tu perfil muestra datos personales (correo, teléfono, domicilio u otros), tuyos o de otra persona. Quítalos: cualquiera puede ver tu perfil.",
+  spam: "Tu perfil parece pensado para promocionar otra cosa o tiene enlaces dañinos. Deja solo enlaces a lo que tú creas.",
+  otro: "",
+};
+function casoPerfil(c, i) {
+  const a = c.actual, cambio = a && JSON.stringify([a.nombre, a.bio, a.imagen, a.enlaces]) !== JSON.stringify([c.copia.nombre, c.copia.bio, c.copia.imagen, c.copia.enlaces]);
+  const timbre = !c.espacio ? '<span class="timbre">Cuenta borrada</span>' : a && a.oculto ? '<span class="timbre mal">Oculto</span>' : c.visible ? '<span class="timbre tinta">A la vista</span>' : '<span class="timbre">Ya no se ve</span>';
+  return '<article class="caso" data-perfil="' + esc(c.clave) + '"><div class="caso-cab"><div><span class="ficha">Perfil N.º ' + num(i + 1) + " · " + (c.tipo === "equipo" ? "equipo · " : "") + c.reportes.length + (c.reportes.length === 1 ? " reporte" : " reportes") + "</span><h2>@" + esc(c.usuario) + (c.copia.nombre ? " · " + esc(c.copia.nombre) : "") + "</h2></div>" + timbre + "</div>" +
+    '<p class="carta"><b>Así estaba al reportarlo</b>\n' + fichaPerfil(c.copia) + "</p>" +
+    (cambio ? '<p class="carta"><b>Así está ahora</b>\n' + fichaPerfil(a) + (a.pedido ? "\n(Se le pidió un cambio)" : "") + "</p>" : "") +
+    (c.autor_dias != null ? '<small style="color:var(--muted)">Cuenta de ' + c.autor_dias + " días.</small>" : "") +
+    papeletas(c.reportes, MOTIVOS) +
+    '<div class="acc">' + (c.visible ? (c.usuario ? '<a class="btn" href="' + esc(u(c.usuario)) + '" target="_blank" rel="noopener">' + ico("ojo", 17) + "Abrir el perfil</a>" : "") +
+        '<button type="button" class="btn" data-pfres="desestimado">No infringe</button><button type="button" class="btn" data-pfres="mala_fe">Reportes de mala fe</button>' +
+        '<button type="button" class="btn" data-pfform="pedir">Pedir un cambio…</button><button type="button" class="btn" data-pfform="nombre">Cambiar el nombre visible…</button>' +
+        (c.fijo === false || c.fijo === true ? '<button type="button" class="btn" data-pfform="usuario">Cambiar el @usuario…</button>' : "") + '<button type="button" class="btn peligro" data-pfform="ocultar">Ocultar el perfil…</button>'
+      : '<button type="button" class="btn prim" data-pfres="cerrar">Cerrar: ya no se ve</button><button type="button" class="btn" data-pfres="mala_fe">Reportes de mala fe</button>' + (c.espacio && a && !a.oculto ? '<button type="button" class="btn peligro" data-pfform="ocultar">Ocultar igual…</button>' : "")) +
+    '</div><div class="f"></div></article>';
+}
+const FORM_PERFIL = {
+  pedir: ["Mensaje para quien tiene el perfil", "Lo recibe como aviso, junto a «Te pedimos un cambio en tu perfil». Di qué cambiar.", "Pedir y avisar", "Le pedimos el cambio. Se avisó a quien reportó."],
+  nombre: ["Mensaje (opcional)", "Lo recibe como aviso junto al nombre nuevo. Deja el nombre vacío para que se muestre su @usuario.", "Cambiar y avisar", "Nombre visible cambiado. Se avisó a quien reportó."],
+  usuario: ["Mensaje para quien tiene el perfil", "Lo recibe como aviso. El @usuario anterior queda bloqueado 30 días y sus enlaces dejan de funcionar. No gasta su cambio de los seis meses.", "Cambiar el @usuario y avisar", "@usuario cambiado. Se avisó a quien reportó."],
+  ocultar: ["Mensaje para quien tiene el perfil", "Lo recibe como aviso, junto a «Ocultamos tu perfil». Puede apelar desde Escríbenos.", "Ocultar y avisar", "Perfil oculto. Se avisó a su dueño y a quien reportó."],
+};
+function enlazarPerfiles() {
+  $("lista").querySelectorAll("[data-pfres]").forEach((b) => b.onclick = async () => {
+    const clave = b.closest("[data-perfil]").dataset.perfil;
+    if (b.dataset.pfres === "mala_fe" && b.dataset.seguro !== "1") { b.dataset.seguro = "1"; b.textContent = "¿Todos de mala fe? Toca de nuevo"; return; }
+    const { error } = await sb.rpc("mod_perfil", { clave, decision: b.dataset.pfres });
+    if (error) { toast(limite(error) || error.message); return; }
+    toast(b.dataset.pfres === "mala_fe" ? "Marcados como de mala fe." : "Listo. Se avisó a quien reportó."); await cargar();
+  });
+  $("lista").querySelectorAll("[data-pfform]").forEach((b) => b.onclick = () => {
+    const caso = b.closest("[data-perfil]"), f = caso.querySelector(".f"), k = b.dataset.pfform, c = (D.perfiles || []).find((x) => x.clave === caso.dataset.perfil) || {};
+    const [et, ay, boton, listo] = FORM_PERFIL[k], m0 = (c.reportes && c.reportes[0] || {}).motivo || "otro";
+    f.innerHTML = '<div class="forma">' + (k === "nombre" ? '<label>Nombre visible nuevo <small>Vacío = se muestra @' + esc(c.usuario || "") + '.</small><input class="campo" id="pf-n" maxlength="50" value=""></label>'
+        : k === "usuario" ? '<label>@usuario nuevo <small>Mismas reglas que al elegirlo; la base lo revisa.</small><input class="campo" id="pf-n" maxlength="24" autocomplete="off" autocapitalize="off" spellcheck="false"></label>' : "") +
+      '<label>' + et + " <small>" + ay + '</small><textarea id="pf-t">' + esc(k === "nombre" ? "" : PLANTILLA_PERFIL[m0] || "") + "</textarea></label>" +
+      '<div class="acc sin"><button type="button" class="btn" id="pf-no">Cancelar</button><button type="button" class="btn ' + (k === "ocultar" ? "peligro" : "prim") + '" id="pf-si">' + boton + "</button></div></div>";
+    f.querySelector("#pf-no").onclick = () => { f.innerHTML = ""; };
+    f.querySelector("#pf-si").onclick = async () => {
+      const mensaje = f.querySelector("#pf-t").value.trim(), n = f.querySelector("#pf-n");
+      if (k !== "nombre" && !mensaje) { toast("Explica el motivo a quien tiene el perfil."); return; }
+      if (k === "usuario" && !(n && n.value.trim())) { toast("Escribe el @usuario nuevo."); return; }
+      const { error } = await sb.rpc("mod_perfil", { clave: caso.dataset.perfil, decision: k, mensaje, nuevo: n ? n.value.trim().toLowerCase().replace(/^@/, "") : null });
+      if (error) { const m = /FORJA_USUARIO_([A-Z]+)/.exec(error.message || ""); toast(m ? "Ese @usuario no se puede usar (" + m[1].toLowerCase() + ")." : limite(error) || error.message); return; }
+      toast(listo); await cargar();
+    };
+    (f.querySelector("#pf-n") || f.querySelector("#pf-t")).focus();
+  });
 }
 /* Un precio de la comunidad reportado: su talón (copia guardada al reportar) y las papeletas. */
 const papeletas = (rs, motivos) => '<div class="papeles">' + rs.map((r) => { const h = r.historial || {}, sosp = (h.mala_fe || 0) > 0 || (h.desestimados || 0) >= 3 || (r.cuenta_dias || 0) < 3;
@@ -372,11 +436,19 @@ function sugerencias() {
   });
 }
 function suspendidas() {
-  if (!D.suspendidas.length) { $("lista").innerHTML = vacio("pausa", "No hay vitrinas suspendidas", ""); return; }
-  $("lista").innerHTML = '<div class="mesa">' + D.suspendidas.map((s, i) => '<article class="caso" data-v="' + s.vitrina_id + '"><div class="caso-cab"><div><span class="ficha">Expediente N.º ' + num(i + 1) + " · " + esc(dirDe(s.slug)) + "</span><h2>" + esc(s.titulo || s.slug) + '</h2></div><span class="timbre mal">' + esc(MOTIVOS[(s.suspension || {}).motivo] || "Suspendida") + "</span></div>" +
+  const OC = D.perfiles_ocultos || [];
+  if (!D.suspendidas.length && !OC.length) { $("lista").innerHTML = vacio("pausa", "No hay vitrinas suspendidas ni perfiles ocultos", ""); return; }
+  $("lista").innerHTML = (D.suspendidas.length ? "" : '<p class="lead">No hay vitrinas suspendidas.</p>') + '<div class="mesa">' + D.suspendidas.map((s, i) => '<article class="caso" data-v="' + s.vitrina_id + '"><div class="caso-cab"><div><span class="ficha">Expediente N.º ' + num(i + 1) + " · " + esc(dirDe(s.slug)) + "</span><h2>" + esc(s.titulo || s.slug) + '</h2></div><span class="timbre mal">' + esc(MOTIVOS[(s.suspension || {}).motivo] || "Suspendida") + "</span></div>" +
     '<p class="carta nota"><b>Lo que se le dijo al dueño</b>' + esc((s.suspension || {}).mensaje || "") + "</p>" +
-    '<div class="forma"><label>Mensaje al restaurar <small>Opcional.</small><textarea class="r-t" style="min-height:76px"></textarea></label><div class="acc sin">' + verBtn(s.vitrina_id, s.titulo) + '<button type="button" class="btn prim" data-rest>Restaurar</button></div></div></article>').join("") + "</div>";
+    '<div class="forma"><label>Mensaje al restaurar <small>Opcional.</small><textarea class="r-t" style="min-height:76px"></textarea></label><div class="acc sin">' + verBtn(s.vitrina_id, s.titulo) + '<button type="button" class="btn prim" data-rest>Restaurar</button></div></div></article>').join("") + "</div>" +
+    (OC.length ? '<h2 class="h2s">Perfiles ocultos</h2><div class="mesa">' + OC.map((o, i) => '<article class="caso" data-perfil="' + esc(o.clave) + '"><div class="caso-cab"><div><span class="ficha">Perfil N.º ' + num(i + 1) + (o.tipo === "equipo" ? " · equipo" : "") + "</span><h2>@" + esc(o.usuario || "") + (o.nombre ? " · " + esc(o.nombre) : "") + '</h2></div><span class="timbre mal">' + esc(MOTIVOS[(o.ocultado || {}).motivo] || "Oculto") + "</span></div>" +
+      '<p class="carta nota"><b>Lo que se le dijo</b>' + esc((o.ocultado || {}).mensaje || "") + "</p>" +
+      '<div class="forma"><label>Mensaje al mostrarlo de nuevo <small>Opcional.</small><textarea class="r-t" style="min-height:76px"></textarea></label><div class="acc sin"><button type="button" class="btn prim" data-mostrar>Mostrar de nuevo</button></div></div></article>').join("") + "</div>" : "");
   enlazarVer();
+  $("lista").querySelectorAll("[data-mostrar]").forEach((b) => b.onclick = async () => {
+    const c = b.closest("[data-perfil]"); const { error } = await sb.rpc("mod_perfil", { clave: c.dataset.perfil, decision: "mostrar", mensaje: c.querySelector(".r-t").value.trim() });
+    if (error) { toast(limite(error) || error.message); return; } toast("El perfil se ve otra vez. Se avisó a su dueño."); await cargar();
+  });
   $("lista").querySelectorAll("[data-rest]").forEach((b) => b.onclick = async () => {
     const c = b.closest("[data-v]"); const { error } = await sb.rpc("mod_restaurar", { v: c.dataset.v, mensaje: c.querySelector(".r-t").value.trim() });
     if (error) { toast(limite(error) || error.message); return; } toast("Restaurada. Se avisó al dueño."); await cargar();
@@ -626,12 +698,15 @@ async function nombres() {
 }
 
 function registro() {
-  const A = { suspender: "Suspendió", restaurar: "Restauró", reportes_desestimado: "Desestimó reportes", reportes_mala_fe: "Marcó mala fe", explorar_quitar: "Sacó de Explorar", explorar_permitir: "Permitió Explorar", responder: "Respondió un mensaje", sugerencia: "Revisó una sugerencia", anunciar_funcion: "Anunció una herramienta", boletin: "Envió el boletín", documentos_aviso: "Avisó una versión nueva de los documentos", cuenta_inactiva: "Se borró una cuenta inactiva (150 días)", inactiva_aviso: "Aviso por inactividad", inactiva_vuelve: "Una cuenta avisada volvió a entrar", inactiva_error: "No se pudo revisar una cuenta inactiva", precio_quitado: "Quitó un precio compartido", precio_cerrado: "Cerró reportes de un precio que ya no estaba", precio_desestimado: "Desestimó reportes de un precio", precio_mala_fe: "Marcó mala fe (precio)", usuario_tipeo: "Corrigió un @usuario (tipeo)", usuario_normas: "Cambió un @usuario por las Normas", ofensa_agregar: "Sumó una palabra a la lista de ofensas", ofensa_quitar: "Quitó una palabra de la lista de ofensas" };
+  const A = { suspender: "Suspendió", restaurar: "Restauró", reportes_desestimado: "Desestimó reportes", reportes_mala_fe: "Marcó mala fe", explorar_quitar: "Sacó de Explorar", explorar_permitir: "Permitió Explorar", responder: "Respondió un mensaje", sugerencia: "Revisó una sugerencia", anunciar_funcion: "Anunció una herramienta", boletin: "Envió el boletín", documentos_aviso: "Avisó una versión nueva de los documentos", cuenta_inactiva: "Se borró una cuenta inactiva (150 días)", inactiva_aviso: "Aviso por inactividad", inactiva_vuelve: "Una cuenta avisada volvió a entrar", inactiva_error: "No se pudo revisar una cuenta inactiva", precio_quitado: "Quitó un precio compartido", precio_cerrado: "Cerró reportes de un precio que ya no estaba", precio_desestimado: "Desestimó reportes de un precio", precio_mala_fe: "Marcó mala fe (precio)", usuario_tipeo: "Corrigió un @usuario (tipeo)", usuario_normas: "Cambió un @usuario por las Normas", ofensa_agregar: "Sumó una palabra a la lista de ofensas", ofensa_quitar: "Quitó una palabra de la lista de ofensas",
+    perfil_desestimado: "Desestimó reportes de un perfil", perfil_mala_fe: "Marcó mala fe (perfil)", perfil_pedir: "Pidió un cambio en un perfil", perfil_nombre: "Cambió el nombre visible de un perfil",
+    perfil_usuario: "Resolvió un perfil cambiando su @usuario", perfil_ocultar: "Ocultó un perfil", perfil_mostrar: "Volvió a mostrar un perfil", perfil_cerrar: "Cerró reportes de un perfil que ya no se ve" };
   const extra = (r) => { const d = r.detalle || {};
     if (r.accion === "inactiva_aviso") return " · " + (d.etapa === 2 ? "segundo (120 días)" : "primero (90 días)") + (d.borra ? ", se borraría el " + esc(fechaDia(d.borra)) : "");
     if (r.accion === "inactiva_vuelve") return " · tenía el " + (d.etapa === 2 ? "segundo" : "primer") + " aviso; todo se reinició";
     if (r.accion === "inactiva_error") return " · código " + esc(d.error || "");
     if (/^usuario_/.test(r.accion)) return " · @" + esc(d.antes || "(sin @usuario)") + " → @" + esc(d.despues || "") + (d.mensaje ? " · " + esc(d.mensaje.slice(0, 120)) : "");
+    if (/^perfil_/.test(r.accion)) return " · @" + esc(d.usuario || "") + (d.nuevo != null && r.accion === "perfil_nombre" ? " → «" + esc(d.nuevo || "@" + (d.usuario || "")) + "»" : "") + (d.mensaje ? " · " + esc(d.mensaje.slice(0, 120)) : "");
     if (/^precio_/.test(r.accion)) return " · " + esc(d.proveedor || "") + (d.mensaje ? " · " + esc(d.mensaje.slice(0, 120)) : "");
     return d.mensaje || d.motivo ? " · " + esc(MOTIVOS[d.motivo] || "") + " " + esc((d.mensaje || "").slice(0, 120)) : ""; };
   if (!D.registro.length) { $("lista").innerHTML = vacio("reloj", "Aún no hay decisiones registradas", ""); return; }

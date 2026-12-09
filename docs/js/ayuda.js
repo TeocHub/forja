@@ -33,12 +33,12 @@ const ICO = {
 };
 // Con la identidad nueva, las herramientas usan los íconos de taller de forja.js (ICONOS); los demás temas siguen con su dibujo propio.
 const NUEVO = { plantar: "chispa", semillero: "semilla", obras: "lupa", ruta: "regla", mapa: "mapa", estructura: "curva", taller: "pluma", referentes: "chinche", brujula: "brujula", pizarra: "pizarra", tablero: "tablero",
-  costos: "moneda", oportunidades: "calendario", eventos: "calendario", vitrina: "vitrina", bitacora: "cuaderno", lectores: "ojo", fichas: "fichas", equipo: "persona", invitar: "persona", proyecto: "martillo", idea: "chispa", crear: "martillo", probar: "lupa", mostrar: "vitrina" };
+  costos: "moneda", oportunidades: "calendario", eventos: "calendario", vitrina: "vitrina", bitacora: "cuaderno", lectores: "ojo", fichas: "fichas", equipo: "persona", invitar: "persona", perfil: "persona", proyecto: "martillo", idea: "chispa", crear: "martillo", probar: "lupa", mostrar: "vitrina" };
 export const icono = (k, tam = 22) => '<svg class="fx-ico" viewBox="0 0 24 24" width="' + tam + '" height="' + tam + '" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (NUEVO[k] ? '<path d="' + ICONOS[NUEVO[k]] + '"/>' : ICO[k] || ICO.plantar) + "</svg>";
 
 // ctx = { p: id del último proyecto abierto (o null) }
 // Direcciones absolutas desde la raíz del sitio (la ayuda se abre desde páginas en distintas carpetas).
-import { RAIZ, u, esc, equipo, ICONOS } from "./forja.js";
+import { RAIZ, u, esc, equipo, ICONOS, usuariosActivos } from "./forja.js";
 import { PRECIOS } from "./planes.js";
 const clp = (n) => "$" + n.toLocaleString("es-CL");
 const enProyecto = (pest) => (ctx) => (ctx && ctx.p ? u("proyecto/?p=" + ctx.p + "#" + pest) : u("proyectos/"));
@@ -223,6 +223,18 @@ const TEMAS_EQUIPO = [
     ir: (ctx) => (ctx && ctx.p ? u("proyecto/?p=" + ctx.p + "#fichas") : u("proyectos/")),
     claves: "fichas ficha cartas carta mazo mecánicas personajes personaje hoja componentes producto variantes pilares series colección tabla tarjetas enlaces abre necesita exit acertijos pistas taller hoja escribir conectar pasar a fichas repartir pizarra relaciones lazos mapa lugares rutas bucle" },
 ];
+// @usuario y perfil público (Términos §6 y §10): entran a TEMAS solo cuando rige la versión 2026-12-09 (abrirTemasUsuario()).
+const TEMAS_USUARIO = [
+  { id: "perfil", tras: "privacidad", n: "Tu @usuario y tu perfil", donde: "Mi cuenta → Perfil",
+    corto: "Tu nombre en Forja y, si quieres, una página pública con tus vitrinas, al estilo de un portafolio.",
+    para: "Cada espacio tiene un @usuario que forma sus direcciones: forja.digitalmonster.cl/tu-usuario para el perfil y /tu-usuario/proyecto para cada vitrina. El perfil es optativo y parte apagado: si lo enciendes, muestra tu nombre visible (o tu @usuario), una bio corta, una imagen por enlace, tus enlaces y tus vitrinas publicadas. Nunca muestra tu correo, y no debe mostrar tu edad, tu domicilio ni tu teléfono. El perfil de un equipo lo editan quienes lo administran y nunca muestra quiénes lo forman.",
+    pasos: ["Entra a Mi cuenta → Perfil. Si aún no tienes @usuario, elígelo ahí mismo.", "Escribe tu nombre visible (puede ser uno artístico, o dejarlo vacío) y una bio corta. A la derecha ves cómo queda.", "Pega el enlace directo de una imagen y tus redes, tu sitio o tu tienda (hasta 8).", "Enciende «Mostrar mi perfil» y guarda. Lo puedes apagar o borrar cuando quieras.", "En Explorar y al pie de cada vitrina, tu @usuario lleva a tu perfil mientras esté encendido.", "Si ves un perfil que rompe las Normas, toca «Reportar este perfil» al final de la página."],
+    consejo: "Tu @usuario se puede cambiar una vez cada seis meses y el anterior sigue llevando al nuevo por 30 días: actualiza tus QR y enlaces en ese plazo. Si tienes menos de 18 años, mejor no uses tu nombre real.",
+    plan: ["Incluido", "Incluido"], ir: () => u("cuenta/#perfil"), claves: "perfil usuario arroba nombre visible bio portafolio portfolio página pública dirección enlaces redes imagen avatar foto cambiar usuario qr reportar perfil itch" },
+];
+export function abrirTemasUsuario() {
+  TEMAS_USUARIO.forEach((t) => { if (!TEMAS.some((x) => x.id === t.id)) { const i = TEMAS.findIndex((x) => x.id === t.tras); TEMAS.splice(i < 0 ? TEMAS.length : i + 1, 0, t); } });
+}
 export function abrirTemasEquipo() {
   TEMAS_EQUIPO.forEach((t) => { if (!TEMAS.some((x) => x.id === t.id)) { const i = TEMAS.findIndex((x) => x.id === t.tras); TEMAS.splice(i < 0 ? TEMAS.length : i + 1, 0, t); } });
 }
@@ -232,6 +244,7 @@ export const tema = (id) => TEMAS.find((t) => t.id === id);
 export function temaDe(href = location.href, hash = location.hash) {
   const rel = href.split(/[?#]/)[0].slice(RAIZ.length).replace(/index\.html$/, ""), h = (hash || "").slice(1);
   if (rel === "proyecto/") return tema(h) ? h : "taller"; // #mapa y #estructura tienen su propio tema
+  if (rel === "cuenta/" && /^(perfil|usuario)$/.test(h) && tema("perfil")) return "perfil";
   return ({ "proyectos/": "plantar", "cotizador/": "costos", "cotizaciones/": "costos", "eventos/": "eventos", "planes/": "cuenta", "vitrina/editar/": "vitrina", "biblia/": "biblia", "oportunidades/": "oportunidades", "entrar/": "privacidad", "cuenta/": "comunidad", "normas/": "comunidad", "terminos/": "privacidad", "privacidad/": "privacidad", "explorar/": "comunidad", "equipo/": "equipo", "prueba/": "lectores", "boletin/": "comunidad", "invitacion/": "invitar", "semillero/": "semillero" })[rel] || "plantar";
 }
 export const contexto = () => { let p = null; try { p = localStorage.getItem("forja-ultimo-proyecto"); } catch (e) {} return { p }; };
@@ -285,6 +298,7 @@ export function abrirAyuda(id = temaDe()) {
   pintar(id);
   if (!cajon.open) cajon.showModal();
   equipo().then((eq) => { if (eq && !tema("fichas")) { abrirTemasEquipo(); if (cajon.open) pintar(id); } });
+  usuariosActivos().then((a) => { if (a && !tema("perfil")) { abrirTemasUsuario(); if (cajon.open) pintar(id === "comunidad" && /\/cuenta\//.test(location.pathname) ? temaDe() : id); } });
 }
 
 /* ---------- pistas: la primera vez que se abre cada herramienta ---------- */

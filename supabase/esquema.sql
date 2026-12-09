@@ -1,5 +1,5 @@
 -- Forja · esquema de la base (Supabase, proyecto "forja", id gfkiwldxxvffnkjcesws).
--- Sacado de la base en vivo el 2026-11-11 (y al día con las migraciones taller_fichas_enlazados y pizarra_fichas_enlazadas del 2026-11-12, y reportes_precios_y_cotizaciones_aparte, mod_panel_precios, mod_precio_cerrar y precios_tramos_opciones del 2026-11-13, y precios_editar_y_revisado, precios_producto y precios_paginas_familia del 2026-11-14): es la foto completa de la estructura y las reglas de acceso, sin ningún dato
+-- Sacado de la base en vivo el 2026-11-11 (y al día con las migraciones taller_fichas_enlazados y pizarra_fichas_enlazadas del 2026-11-12, y reportes_precios_y_cotizaciones_aparte, mod_panel_precios, mod_precio_cerrar y precios_tramos_opciones del 2026-11-13, y precios_editar_y_revisado, precios_producto y precios_paginas_familia del 2026-11-14): al final, las secciones de @usuario y del perfil público del 2026-12-09; es la foto completa de la estructura y las reglas de acceso, sin ningún dato
 -- (ni oportunidades, ni cuentas, ni privado.config, que guarda la clave de la cola de correos y se genera dentro de la base).
 -- La fuente sigue siendo la base: todo cambio se aplica como migración y después se vuelve a sacar este archivo.
 -- Orden: extensiones y esquemas, tablas, funciones, restricciones, índices, triggers, reglas (RLS) y permisos.
@@ -4281,3 +4281,347 @@ revoke all on function privado.t_publicada_dir(), privado.t_espacio_usuario(), p
 -- las filas publicadas ya existentes toman su nombre
 update public.vitrinas_publicadas set nombre = nombre;
 
+
+-- ===================================================================
+-- Migración perfil_publico (2026-12-09): aplicada en la base y probada simulando el 24 de diciembre en una transacción que se deshizo.
+-- ===================================================================
+-- Perfil público /<usuario> (2026-12-09; Términos §10, Normas §3, §8 y §12, Privacidad §2 y §6 de la versión 2026-12-09).
+-- Optativo y parte apagado. Muestra nombre visible (o el @usuario), bio corta, imagen por enlace, enlaces y las vitrinas publicadas;
+-- nunca correo, edad ni domicilio. El de un equipo lo editan sus dueños y nunca muestra la lista de personas.
+-- Todo queda apagado hasta que privado.usuarios_activos() diga que rige la versión 2026-12-09.
+
+create table public.perfiles(
+  espacio_id uuid primary key references public.espacios(id) on delete cascade,
+  encendido boolean not null default false,
+  nombre text check (char_length(nombre) between 1 and 50),
+  bio text check (char_length(bio) <= 300),
+  imagen text check (char_length(imagen) <= 500 and imagen ~ '^https://[^[:space:]"''<>]+$'),
+  enlaces jsonb not null default '[]'::jsonb check (jsonb_typeof(enlaces) = 'array' and jsonb_array_length(enlaces) <= 8),
+  oculto boolean not null default false,   -- moderación lo ocultó (Normas §12)
+  ocultado jsonb,                          -- {motivo, mensaje, en}
+  pedido jsonb,                            -- moderación pidió un cambio: {mensaje, en}; se borra al guardar
+  creado_en timestamptz not null default now(),
+  actualizado_en timestamptz not null default now()
+);
+alter table public.perfiles enable row level security;
+create policy perfiles_ver on public.perfiles as permissive for select to authenticated using (privado.es_dueno(espacio_id));
+revoke all on public.perfiles from anon, authenticated;
+grant select on public.perfiles to authenticated;
+
+-- Reportes de perfiles: misma regla que vitrinas y precios (privado.puede_reportar) y una copia del perfil tal como estaba.
+create table public.reportes_perfiles(
+  id uuid primary key default gen_random_uuid(),
+  espacio_id uuid references public.espacios(id) on delete set null,
+  usuario text not null,
+  copia jsonb not null,
+  autor uuid not null references auth.users(id) on delete cascade,
+  motivo text not null check (motivo = any (array['estafa','ofensivo','derechos','datos','menores','spam','otro'])),
+  detalle text check (char_length(detalle) <= 1000),
+  estado text not null default 'pendiente' check (estado = any (array['pendiente','aceptado','desestimado','mala_fe'])),
+  creado_en timestamptz not null default now(),
+  revisado_en timestamptz
+);
+create unique index reportes_perfiles_uno on public.reportes_perfiles(espacio_id, autor);
+create index reportes_perfiles_autor_idx on public.reportes_perfiles(autor);
+create index reportes_perfiles_pendientes on public.reportes_perfiles(estado, creado_en) where estado = 'pendiente';
+alter table public.reportes_perfiles enable row level security;
+create policy reportes_perfiles_ver on public.reportes_perfiles as permissive for select to authenticated using (autor = (select auth.uid()));
+revoke all on public.reportes_perfiles from anon, authenticated;
+grant select (id, usuario, copia, motivo, detalle, estado, creado_en, revisado_en) on public.reportes_perfiles to authenticated;
+
+-- Una cuenta suspendida (Authentication → ban) no muestra su perfil. Los equipos no se suspenden así.
+create or replace function privado.cuenta_suspendida(e uuid) returns boolean language sql stable security definer set search_path = '' as $$
+  select coalesce((select x.tipo = 'personal' and coalesce(u.banned_until > now(), false)
+    from public.espacios x left join auth.users u on u.id = x.creado_por where x.id = e), false) $$;
+
+-- Se ve si está encendido, no lo ocultó moderación, el espacio tiene @usuario, la cuenta no está suspendida y rige 2026-12-09.
+create or replace function privado.perfil_visible(e uuid) returns boolean language sql stable security definer set search_path = '' as $$
+  select privado.usuarios_activos() and exists(select 1 from public.perfiles p join public.espacios x on x.id = p.espacio_id
+    where p.espacio_id = e and p.encendido and not p.oculto and x.usuario is not null) and not privado.cuenta_suspendida(e) $$;
+
+-- Lo que el perfil no puede mostrar (Normas §3): correo, teléfono, ofensas y, en el nombre visible, nombres que suplantan a Forja.
+-- modo: 'nombre' (nombre visible), 'texto' (bio y etiquetas) o 'url' (imagen y enlaces). Devuelve 'correo', 'telefono', 'ofensa', 'suplanta' o null.
+create or replace function privado.perfil_problema(t text, e uuid, modo text) returns text language plpgsql stable security definer set search_path = '' as $$
+declare s text; k text; w text; dm boolean;
+begin
+  if t is null or btrim(t) = '' then return null; end if;
+  s := lower(privado.sin_tildes(t));
+  if s ~ '[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}' then return 'correo'; end if;
+  if s ~ '(wa\.me/|whatsapp\.com|^tel:|[^a-z]tel:)' or (modo <> 'url' and s ~ '\+?[0-9]([[:space:]().-]?[0-9]){8,}') then return 'telefono'; end if;
+  if modo = 'url' then return null; end if;
+  for w in select x from regexp_split_to_table(s, '[^a-z0-9]+') x where x <> '' loop
+    if exists(select 1 from privado.usuarios_ofensas o where o.palabra in (w, translate(w, '013457', 'oieast'))) then return 'ofensa'; end if;
+  end loop;
+  if modo = 'nombre' then
+    k := regexp_replace(s, '[^a-z0-9]', '', 'g');
+    if exists(select 1 from privado.usuarios_ofensas o where o.parcial and (position(o.palabra in k) > 0 or position(o.palabra in translate(k, '013457', 'oieast')) > 0)) then return 'ofensa'; end if;
+    select (x.tipo = 'equipo' and x.dominio = 'digitalmonster.cl') or exists(select 1 from auth.users u where u.id = x.creado_por and x.tipo = 'personal' and privado.es_equipo(u.email))
+      into dm from public.espacios x where x.id = e;
+    if not coalesce(dm, false) and (k = any(array['forja','digitalmonster','moderacion','moderador','moderadora','moderadores','soporte','admin','administrador','administradora','administracion','staff','forjaoficial','equipoforja','soporteforja'])
+       or exists(select 1 from unnest(array['digitalmonster','moderaci','soporteforja','forjasoporte','equipoforja','forjaequipo','forjaoficial','oficialforja','forjastaff']) d where position(d in k) > 0)) then
+      return 'suplanta';
+    end if;
+  end if;
+  return null;
+end $$;
+
+-- Enlaces del perfil: hasta 8, solo https, sin teléfonos ni correos. Devuelve la lista limpia o lanza FORJA_PERFIL_*.
+create or replace function privado.perfil_enlaces(j jsonb, e uuid) returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare x jsonb; url text; t text; out jsonb := '[]'::jsonb; p text;
+begin
+  if j is null or jsonb_typeof(j) <> 'array' then return '[]'::jsonb; end if;
+  if jsonb_array_length(j) > 8 then raise exception 'FORJA_PERFIL_ENLACES'; end if;
+  for x in select * from jsonb_array_elements(j) loop
+    url := btrim(coalesce(x->>'url', '')); t := nullif(left(btrim(coalesce(x->>'t', '')), 40), '');
+    if url = '' then continue; end if;
+    if char_length(url) > 300 or url !~ '^https://[^[:space:]"''<>]+\.[^[:space:]"''<>]+$' then raise exception 'FORJA_PERFIL_ENLACE'; end if;
+    p := coalesce(privado.perfil_problema(url, e, 'url'), privado.perfil_problema(t, e, 'texto'));
+    if p is not null then raise exception 'FORJA_PERFIL_%', upper(p); end if;
+    out := out || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('t', t, 'url', url)));
+  end loop;
+  return out;
+end $$;
+
+-- Guardar el perfil (dueños del espacio). datos = {encendido, nombre, bio, imagen, enlaces}.
+create or replace function public.guardar_perfil(e uuid, datos jsonb) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare n text := nullif(btrim(coalesce(datos->>'nombre', '')), ''); b text := nullif(btrim(coalesce(datos->>'bio', '')), '');
+  img text := nullif(btrim(coalesce(datos->>'imagen', '')), ''); enc boolean := coalesce((datos->>'encendido')::boolean, false);
+  enl jsonb; p text; r public.perfiles;
+begin
+  if not privado.usuarios_activos() then raise exception 'FORJA_PERFIL_APAGADO'; end if;
+  if auth.uid() is null or not privado.es_dueno(e) then raise exception 'FORJA_NO_PERMITIDO'; end if;
+  if char_length(n) > 50 or char_length(b) > 300 then raise exception 'FORJA_PERFIL_LARGO'; end if;
+  if img is not null and (char_length(img) > 500 or img !~ '^https://[^[:space:]"''<>]+$') then raise exception 'FORJA_PERFIL_IMAGEN'; end if;
+  p := coalesce(privado.perfil_problema(n, e, 'nombre'), privado.perfil_problema(b, e, 'texto'), privado.perfil_problema(img, e, 'url'));
+  if p is not null then raise exception 'FORJA_PERFIL_%', upper(p); end if;
+  enl := privado.perfil_enlaces(datos->'enlaces', e);
+  if enc and (select x.usuario from public.espacios x where x.id = e) is null then raise exception 'FORJA_PERFIL_SIN_USUARIO'; end if;
+  insert into public.perfiles(espacio_id, encendido, nombre, bio, imagen, enlaces) values (e, enc, n, b, img, enl)
+  on conflict (espacio_id) do update set encendido = excluded.encendido, nombre = excluded.nombre, bio = excluded.bio, imagen = excluded.imagen,
+    enlaces = excluded.enlaces, pedido = null, actualizado_en = now()
+  returning * into r;
+  return to_jsonb(r);
+end $$;
+
+-- Borrar el perfil. Si moderación lo ocultó, se vacía pero sigue oculto (borrarlo no levanta la medida).
+create or replace function public.borrar_perfil(e uuid) returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not privado.usuarios_activos() then raise exception 'FORJA_PERFIL_APAGADO'; end if;
+  if auth.uid() is null or not privado.es_dueno(e) then raise exception 'FORJA_NO_PERMITIDO'; end if;
+  if exists(select 1 from public.perfiles p where p.espacio_id = e and p.oculto) then
+    update public.perfiles set encendido = false, nombre = null, bio = null, imagen = null, enlaces = '[]'::jsonb, pedido = null, actualizado_en = now() where espacio_id = e;
+  else
+    delete from public.perfiles where espacio_id = e;
+  end if;
+end $$;
+
+-- Lo que ve cualquiera en /<usuario> (también sin cuenta). Con el perfil apagado responde «nada», igual que un @usuario que no existe.
+create or replace function public.ver_perfil(usuario text) returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare esp public.espacios; b privado.usuarios_bloqueados; p public.perfiles; k text := replace(lower(btrim(coalesce(usuario, ''))), '-', '');
+begin
+  if not privado.usuarios_activos() or k = '' then return jsonb_build_object('estado', 'nada'); end if;
+  select * into esp from public.espacios x where x.usuario_clave = k;
+  if not found then
+    select * into b from privado.usuarios_bloqueados x where x.clave = k and x.redirige and x.hasta > now() and x.espacio_id is not null;
+    if found then select * into esp from public.espacios x where x.id = b.espacio_id; end if;
+    if esp.usuario is not null and privado.perfil_visible(esp.id) then return jsonb_build_object('estado', 'mueve', 'usuario', esp.usuario); end if;
+    return jsonb_build_object('estado', 'nada');
+  end if;
+  if not privado.perfil_visible(esp.id) then return jsonb_build_object('estado', 'nada'); end if;
+  select * into p from public.perfiles x where x.espacio_id = esp.id;
+  return jsonb_build_object('estado', 'perfil', 'usuario', esp.usuario, 'equipo', esp.tipo = 'equipo', 'nombre', p.nombre, 'bio', p.bio, 'imagen', p.imagen, 'enlaces', p.enlaces,
+    'vitrinas', coalesce((select jsonb_agg(jsonb_build_object('slug', vp.slug, 'usuario', vp.usuario, 'nombre', vp.nombre, 'titulo', vp.titulo, 'lema', vp.lema, 'tipo', vp.tipo,
+        'estado', vp.estado, 'portada', vp.portada, 'acento', vp.acento, 'publicado_en', vp.publicado_en) order by vp.publicado_en desc)
+      from (select vp.* from public.vitrinas_publicadas vp join public.vitrinas v on v.id = vp.vitrina_id
+            where v.espacio_id = esp.id and vp.visible and not v.suspendida order by vp.publicado_en desc limit 60) vp), '[]'::jsonb));
+end $$;
+
+-- De una lista de @usuario, los que tienen el perfil a la vista (Explorar y el pie de cada vitrina enlazan solo a esos).
+create or replace function public.perfiles_encendidos(usuarios text[]) returns text[] language sql stable security definer set search_path = '' as $$
+  select coalesce(array_agg(x.usuario), '{}') from public.espacios x
+  where privado.usuarios_activos() and x.usuario = any(usuarios[1:100]) and privado.perfil_visible(x.id) $$;
+
+-- Reportar un perfil: con cuenta, mismas reglas que vitrinas y precios, uno por perfil, nunca el propio. Guarda una copia.
+create or replace function public.reportar_perfil(usuario text, motivo text, detalle text default null) returns void language plpgsql security definer set search_path = '' as $$
+declare uid uuid := auth.uid(); esp public.espacios; p public.perfiles;
+begin
+  if uid is null then raise exception 'FORJA_REPORTE_SIN_CUENTA'; end if;
+  if not privado.usuarios_activos() then raise exception 'FORJA_PERFIL_APAGADO'; end if;
+  select * into esp from public.espacios x where x.usuario_clave = replace(lower(btrim(coalesce(reportar_perfil.usuario, ''))), '-', '');
+  if not found or not privado.perfil_visible(esp.id) then raise exception 'FORJA_NO_ENCONTRADA'; end if;
+  if privado.es_miembro(esp.id) then raise exception 'FORJA_REPORTE_PROPIO'; end if;
+  perform privado.puede_reportar(uid);
+  if exists(select 1 from public.reportes_perfiles r where r.autor = uid and r.espacio_id = esp.id) then raise exception 'FORJA_REPORTE_REPETIDO'; end if;
+  select * into p from public.perfiles x where x.espacio_id = esp.id;
+  insert into public.reportes_perfiles(espacio_id, usuario, copia, autor, motivo, detalle)
+  values (esp.id, esp.usuario, jsonb_build_object('usuario', esp.usuario, 'equipo', esp.tipo = 'equipo', 'nombre', p.nombre, 'bio', p.bio, 'imagen', p.imagen, 'enlaces', p.enlaces,
+      'vitrinas', coalesce((select jsonb_agg(jsonb_build_object('titulo', vp.titulo, 'direccion', vp.usuario || '/' || vp.nombre) order by vp.publicado_en desc)
+        from public.vitrinas_publicadas vp join public.vitrinas v on v.id = vp.vitrina_id where v.espacio_id = esp.id and vp.visible), '[]'::jsonb)),
+    uid, reportar_perfil.motivo, nullif(btrim(coalesce(reportar_perfil.detalle, '')), ''));
+end $$;
+
+-- Las reglas comunes para reportar ahora cuentan también los perfiles (5 al día y 2 de mala fe, entre vitrinas, precios y perfiles).
+create or replace function privado.puede_reportar(uid uuid) returns void language plpgsql security definer set search_path = '' as $$
+declare creado timestamptz;
+begin
+  if uid is null then raise exception 'FORJA_REPORTE_SIN_CUENTA'; end if;
+  select u.created_at into creado from auth.users u where u.id = uid;
+  if creado > now() - interval '1 day' then raise exception 'FORJA_REPORTE_CUENTA_NUEVA'; end if;
+  if (select count(*) from public.reportes r where r.autor = uid and r.estado = 'mala_fe')
+   + (select count(*) from public.reportes_precios r where r.autor = uid and r.estado = 'mala_fe')
+   + (select count(*) from public.reportes_perfiles r where r.autor = uid and r.estado = 'mala_fe') >= 2 then raise exception 'FORJA_REPORTE_BLOQUEADO'; end if;
+  if (select count(*) from public.reportes r where r.autor = uid and r.creado_en > now() - interval '1 day')
+   + (select count(*) from public.reportes_precios r where r.autor = uid and r.creado_en > now() - interval '1 day')
+   + (select count(*) from public.reportes_perfiles r where r.autor = uid and r.creado_en > now() - interval '1 day') >= 5 then raise exception 'FORJA_REPORTE_LIMITE'; end if;
+end $$;
+
+-- Moderación: cada perfil reportado es un expediente (copia guardada, cómo está ahora y las papeletas).
+-- clave = el id del espacio, o el @usuario si la cuenta ya se borró.
+create or replace function privado.mod_perfiles() returns jsonb language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_agg(g order by g->>'ultimo' desc), '[]'::jsonb) from (
+    select jsonb_build_object('clave', coalesce(r0.espacio_id::text, min(r0.usuario)), 'espacio', r0.espacio_id,
+      'usuario', coalesce((select x.usuario from public.espacios x where x.id = r0.espacio_id), (array_agg(r0.usuario order by r0.creado_en desc))[1]),
+      'tipo', (select x.tipo from public.espacios x where x.id = r0.espacio_id),
+      'fijo', case when r0.espacio_id is not null then privado.usuario_fijo(r0.espacio_id) end,
+      'copia', (array_agg(r0.copia order by r0.creado_en desc))[1],
+      'actual', (select jsonb_build_object('encendido', p.encendido, 'oculto', p.oculto, 'pedido', p.pedido, 'nombre', p.nombre, 'bio', p.bio, 'imagen', p.imagen, 'enlaces', p.enlaces)
+                 from public.perfiles p where p.espacio_id = r0.espacio_id),
+      'visible', case when r0.espacio_id is not null then privado.perfil_visible(r0.espacio_id) else false end,
+      'autor_dias', (select extract(day from now() - u.created_at)::int from public.espacios x join auth.users u on u.id = x.creado_por where x.id = r0.espacio_id and x.tipo = 'personal'),
+      'ultimo', max(r0.creado_en),
+      'reportes', jsonb_agg(jsonb_build_object('id', r0.id, 'motivo', r0.motivo, 'detalle', r0.detalle, 'creado_en', r0.creado_en, 'autor', left(r0.autor::text, 8),
+        'historial', (select jsonb_build_object('aceptados', count(*) filter (where q.estado = 'aceptado'), 'desestimados', count(*) filter (where q.estado = 'desestimado'), 'mala_fe', count(*) filter (where q.estado = 'mala_fe'))
+          from (select estado, autor, id from public.reportes union all select estado, autor, id from public.reportes_precios union all select estado, autor, id from public.reportes_perfiles) q where q.autor = r0.autor and q.id <> r0.id),
+        'cuenta_dias', (select extract(day from now() - u.created_at)::int from auth.users u where u.id = r0.autor)) order by r0.creado_en)) g
+    from public.reportes_perfiles r0 where r0.estado = 'pendiente' group by r0.espacio_id, case when r0.espacio_id is null then r0.usuario end) t $$;
+
+create or replace function privado.mod_perfiles_ocultos() returns jsonb language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_agg(jsonb_build_object('clave', p.espacio_id, 'usuario', x.usuario, 'nombre', p.nombre, 'tipo', x.tipo, 'ocultado', p.ocultado) order by p.ocultado->>'en' desc), '[]'::jsonb)
+  from public.perfiles p join public.espacios x on x.id = p.espacio_id where p.oculto $$;
+
+-- Decisiones sobre un perfil (Normas §12): desestimado, mala_fe, pedir (un cambio), nombre (cambiar el nombre visible),
+-- usuario (cambiar el @usuario por las Normas, con mod_cambiar_usuario), ocultar, mostrar (levantar) y cerrar (ya no se muestra).
+create or replace function public.mod_perfil(clave text, decision text, mensaje text default null, nuevo text default null) returns integer
+language plpgsql security definer set search_path = '' as $$
+declare e uuid; esp public.espacios; m0 text; n int := 0; msg text := nullif(btrim(coalesce(mensaje, '')), ''); u0 text;
+begin
+  if not privado.es_admin() then raise exception 'FORJA_NO_PERMITIDO'; end if;
+  if decision not in ('desestimado','mala_fe','pedir','nombre','usuario','ocultar','mostrar','cerrar') then raise exception 'FORJA_DECISION'; end if;
+  begin e := clave::uuid; exception when others then e := null; end;
+  if e is not null then select * into esp from public.espacios x where x.id = e; end if;
+  u0 := coalesce(esp.usuario, clave);
+  select r.motivo into m0 from public.reportes_perfiles r where coalesce(r.espacio_id::text, r.usuario) = clave and r.estado = 'pendiente' order by r.creado_en limit 1;
+  if decision in ('pedir','nombre','usuario','ocultar','mostrar') and esp.id is null then raise exception 'FORJA_NO_ENCONTRADA'; end if;
+  if decision in ('pedir','ocultar','usuario') and msg is null then raise exception 'FORJA_FALTA_MENSAJE'; end if;
+  if decision = 'pedir' then
+    update public.perfiles set pedido = jsonb_build_object('mensaje', msg, 'en', now()) where espacio_id = e;
+    if not found then raise exception 'FORJA_NO_ENCONTRADA'; end if;
+    perform privado.avisar_espacio(e, 'perfil', 'Te pedimos un cambio en tu perfil', msg || E'\n\nCámbialo y guarda tu perfil desde Mi cuenta. Si crees que es un error, escríbenos desde Mi cuenta.', 'cuenta/#perfil');
+  elsif decision = 'nombre' then
+    update public.perfiles set nombre = nullif(left(btrim(coalesce(nuevo, '')), 50), ''), actualizado_en = now() where espacio_id = e;
+    if not found then raise exception 'FORJA_NO_ENCONTRADA'; end if;
+    perform privado.avisar_espacio(e, 'perfil', 'Cambiamos el nombre visible de tu perfil',
+      coalesce(msg || E'\n\n', '') || case when nullif(btrim(coalesce(nuevo, '')), '') is null then 'Ahora tu perfil muestra tu @usuario.' else 'Ahora dice «' || left(btrim(nuevo), 50) || '».' end ||
+      ' Puedes elegir otro que siga las Normas desde Mi cuenta. Si crees que es un error, escríbenos.', 'cuenta/#perfil');
+  elsif decision = 'usuario' then
+    perform public.mod_cambiar_usuario(e, nuevo, 'normas', msg);
+  elsif decision = 'ocultar' then
+    update public.perfiles set oculto = true, ocultado = jsonb_build_object('motivo', coalesce(m0, 'otro'), 'mensaje', msg, 'en', now()) where espacio_id = e;
+    if not found then raise exception 'FORJA_NO_ENCONTRADA'; end if;
+    perform privado.avisar_espacio(e, 'perfil', 'Ocultamos tu perfil', 'Motivo: ' || privado.motivo_txt(coalesce(m0, 'otro')) || E'.\n\n' || msg ||
+      E'\n\nTus vitrinas y tus proyectos siguen igual; solo el perfil dejó de verse. Puedes apelar dentro de 30 días desde Mi cuenta → Escríbenos.', 'cuenta/#perfil');
+  elsif decision = 'mostrar' then
+    update public.perfiles set oculto = false, ocultado = null where espacio_id = e and oculto;
+    if not found then raise exception 'FORJA_NO_ENCONTRADA'; end if;
+    perform privado.avisar_espacio(e, 'perfil', 'Tu perfil se ve otra vez', coalesce(msg, 'Revisamos tu caso y levantamos la medida.'), 'cuenta/#perfil');
+  elsif decision = 'cerrar' then
+    if e is not null and privado.perfil_visible(e) then raise exception 'FORJA_DECISION'; end if;
+  end if;
+  if decision in ('pedir','nombre','usuario','ocultar','cerrar') then
+    insert into public.avisos(user_id, tipo, titulo, texto)
+      select distinct r.autor, 'reporte', case when decision = 'cerrar' then 'Revisamos tu reporte' else 'Tomamos medidas' end,
+        case when decision = 'cerrar' then 'El perfil que reportaste ya no se muestra. Gracias por ayudar a cuidar la comunidad.'
+             else 'Revisamos el perfil que reportaste y tomamos medidas. Gracias por ayudar a cuidar la comunidad.' end
+      from public.reportes_perfiles r where coalesce(r.espacio_id::text, r.usuario) = clave and r.estado = 'pendiente';
+    update public.reportes_perfiles set estado = 'aceptado', revisado_en = now() where coalesce(espacio_id::text, usuario) = clave and estado = 'pendiente';
+    get diagnostics n = row_count;
+  elsif decision in ('desestimado','mala_fe') then
+    if decision = 'desestimado' then
+      insert into public.avisos(user_id, tipo, titulo, texto)
+        select r.autor, 'reporte', 'Revisamos tu reporte', 'Una persona del equipo revisó el perfil que reportaste y no encontró que infrinja las normas de Forja. Gracias por ayudar a cuidar la comunidad.'
+        from public.reportes_perfiles r where coalesce(r.espacio_id::text, r.usuario) = clave and r.estado = 'pendiente';
+    end if;
+    update public.reportes_perfiles set estado = decision, revisado_en = now() where coalesce(espacio_id::text, usuario) = clave and estado = 'pendiente';
+    get diagnostics n = row_count;
+  end if;
+  insert into privado.registro(admin, accion, detalle) values (auth.uid(), 'perfil_' || decision,
+    jsonb_build_object('usuario', u0, 'cantidad', n) || case when msg is not null then jsonb_build_object('mensaje', msg) else '{}'::jsonb end
+      || case when decision in ('nombre','usuario') then jsonb_build_object('nuevo', nuevo) else '{}'::jsonb end);
+  return n;
+end $$;
+
+-- Permisos
+revoke all on function privado.cuenta_suspendida(uuid), privado.perfil_visible(uuid), privado.perfil_problema(text, uuid, text), privado.perfil_enlaces(jsonb, uuid),
+  privado.mod_perfiles(), privado.mod_perfiles_ocultos() from public, anon, authenticated;
+revoke all on function public.guardar_perfil(uuid, jsonb), public.borrar_perfil(uuid), public.ver_perfil(text), public.perfiles_encendidos(text[]),
+  public.reportar_perfil(text, text, text), public.mod_perfil(text, text, text, text) from public, anon, authenticated;
+grant execute on function public.ver_perfil(text), public.perfiles_encendidos(text[]) to anon, authenticated;
+grant execute on function public.guardar_perfil(uuid, jsonb), public.borrar_perfil(uuid), public.reportar_perfil(text, text, text), public.mod_perfil(text, text, text, text) to authenticated;
+CREATE OR REPLACE FUNCTION public.mod_panel()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+begin
+  if not privado.es_admin() then raise exception 'FORJA_NO_PERMITIDO'; end if;
+  return jsonb_build_object(
+    'reportes', coalesce((select jsonb_agg(g order by g->>'ultimo' desc) from (
+      select jsonb_build_object('vitrina_id', x.id, 'slug', x.slug, 'titulo', coalesce(p.titulo, x.borrador->>'titulo'), 'suspendida', x.suspendida, 'en_explorar', coalesce(p.en_explorar, false),
+        'ultimo', max(r.creado_en), 'reportes', jsonb_agg(jsonb_build_object('id', r.id, 'motivo', r.motivo, 'detalle', r.detalle, 'creado_en', r.creado_en,
+          'autor', left(r.autor::text, 8),
+          'historial', (select jsonb_build_object('aceptados', count(*) filter (where q.estado = 'aceptado'), 'desestimados', count(*) filter (where q.estado = 'desestimado'), 'mala_fe', count(*) filter (where q.estado = 'mala_fe'))
+                        from (select estado, autor, id from public.reportes union all select estado, autor, id from public.reportes_precios union all select estado, autor, id from public.reportes_perfiles) q where q.autor = r.autor and q.id <> r.id),
+          'cuenta_dias', (select extract(day from now() - u.created_at)::int from auth.users u where u.id = r.autor)) order by r.creado_en)) g
+      from public.reportes r join public.vitrinas x on x.id = r.vitrina_id left join public.vitrinas_publicadas p on p.vitrina_id = x.id
+      where r.estado = 'pendiente' group by x.id, x.slug, p.titulo, x.borrador, x.suspendida, p.en_explorar) t), '[]'::jsonb),
+    'precios', privado.mod_precios(),
+    'perfiles', privado.mod_perfiles(),
+    'perfiles_ocultos', privado.mod_perfiles_ocultos(),
+    'mensajes', coalesce((select jsonb_agg(jsonb_build_object('id', m.id, 'tipo', m.tipo, 'texto', m.texto, 'creado_en', m.creado_en, 'autor', left(m.autor::text, 8),
+        'vitrina', (select jsonb_build_object('id', x.id, 'slug', x.slug, 'suspendida', x.suspendida, 'suspension', x.suspension) from public.vitrinas x where x.id = m.vitrina_id)) order by m.creado_en)
+      from public.mensajes m where m.estado = 'abierto'), '[]'::jsonb),
+    'sugerencias', coalesce((select jsonb_agg(jsonb_build_object('id', s.id, 'area', s.area, 'texto', s.texto, 'creado_en', s.creado_en, 'autor', left(s.autor::text, 8),
+        'cuenta_dias', (select extract(day from now() - u.created_at)::int from auth.users u where u.id = s.autor),
+        'del_autor', (select count(*) from public.sugerencias q where q.autor = s.autor)) order by s.creado_en)
+      from public.sugerencias s where s.estado = 'nueva'), '[]'::jsonb),
+    'sugerencias_vistas', coalesce((select jsonb_agg(jsonb_build_object('id', s.id, 'area', s.area, 'texto', s.texto, 'estado', s.estado, 'respuesta', s.respuesta, 'revisado_en', s.revisado_en) order by s.revisado_en desc)
+      from (select * from public.sugerencias where estado <> 'nueva' order by revisado_en desc nulls last limit 30) s), '[]'::jsonb),
+    'sugerencias_areas', coalesce((select jsonb_object_agg(area, n) from (select area, count(*) n from public.sugerencias where estado <> 'descartada' group by area) a), '{}'::jsonb),
+    'suspendidas', coalesce((select jsonb_agg(jsonb_build_object('vitrina_id', x.id, 'slug', x.slug, 'titulo', x.borrador->>'titulo', 'suspension', x.suspension) order by x.suspension->>'en' desc)
+      from public.vitrinas x where x.suspendida), '[]'::jsonb),
+    'explorar', coalesce((select jsonb_agg(jsonb_build_object('vitrina_id', p.vitrina_id, 'slug', p.slug, 'titulo', p.titulo, 'tipo', p.tipo, 'publicado_en', p.publicado_en) order by p.publicado_en desc)
+      from public.vitrinas_publicadas p where p.en_explorar and p.visible), '[]'::jsonb),
+    'registro', coalesce((select jsonb_agg(jsonb_build_object('accion', g.accion, 'vitrina_id', g.vitrina_id, 'detalle', g.detalle, 'en', g.en) order by g.en desc)
+      from (select * from privado.registro order by en desc limit 30) g), '[]'::jsonb));
+end $function$;
+
+CREATE OR REPLACE FUNCTION privado.mod_precios()
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+  select coalesce(jsonb_agg(g order by g->>'ultimo' desc), '[]'::jsonb) from (
+    select jsonb_build_object('precio', r0.precio_ref, 'copia', (array_agg(r0.copia order by r0.creado_en desc))[1],
+      'existe', privado.precio_existe(r0.precio_ref, (array_agg(r0.copia->>'grupo'))[1], (array_agg(r0.copia->>'familia'))[1]),
+      'autor_dias', (select extract(day from now() - u.created_at)::int from auth.users u where u.id = (array_agg(r0.precio_autor))[1]),
+      'autor_comparte', (select count(distinct coalesce(c.familia, c.grupo::text, c.id::text)) from public.precios_comunidad c where c.autor = (array_agg(r0.precio_autor))[1]),
+      'ultimo', max(r0.creado_en),
+      'reportes', jsonb_agg(jsonb_build_object('id', r0.id, 'motivo', r0.motivo, 'detalle', r0.detalle, 'creado_en', r0.creado_en, 'autor', left(r0.autor::text, 8),
+        'historial', (select jsonb_build_object(
+            'aceptados', count(*) filter (where q.estado = 'aceptado'), 'desestimados', count(*) filter (where q.estado = 'desestimado'), 'mala_fe', count(*) filter (where q.estado = 'mala_fe'))
+          from (select estado, autor, id from public.reportes union all select estado, autor, id from public.reportes_precios union all select estado, autor, id from public.reportes_perfiles) q where q.autor = r0.autor and q.id <> r0.id),
+        'cuenta_dias', (select extract(day from now() - u.created_at)::int from auth.users u where u.id = r0.autor)) order by r0.creado_en)) g
+    from public.reportes_precios r0 where r0.estado = 'pendiente' group by r0.precio_ref) t;
+$function$;

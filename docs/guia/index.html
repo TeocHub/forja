@@ -248,8 +248,8 @@ body{font-size:17px;line-height:1.55}
   </main>
 </div>
 <script type="module">
-import { sb, nav, navApp, equipo } from "../js/forja.js";
-import { TEMAS, tema, temaHTML, buscar, icono, CSS_AYUDA, abrirTemasEquipo } from "../js/ayuda.js";
+import { sb, nav, navApp, equipo, usuariosActivos } from "../js/forja.js";
+import { TEMAS, tema, temaHTML, buscar, icono, CSS_AYUDA, abrirTemasEquipo, abrirTemasUsuario } from "../js/ayuda.js";
 import { TIPOS, SECCIONES, PLANTILLA, ETAPAS, etapaDe } from "../js/guias.js";
 import { brujula, dial, lectura, sinRumbo, cercania, CSS_BRUJULA } from "../js/brujula.js";
 import { montar } from "../js/pizarra.js";
@@ -275,6 +275,8 @@ if (SES) navApp(null); else nav("guia");
 // Herramientas en prueba: su lámina solo aparece para el equipo Digital Monster.
 const EQ = SES ? await equipo() : false;
 if (EQ) abrirTemasEquipo();
+// @usuario y perfil público: su lámina aparece desde que rige la versión 2026-12-09 de los documentos.
+if (await usuariosActivos()) abrirTemasUsuario();
 
 // Las siete etapas de la Ruta y las herramientas de cada una (los temas de ayuda.js).
 const ESTACIONES = [
